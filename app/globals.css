@@ -20,6 +20,9 @@
   --radius-panel: 16px;
   --radius-control: 14px;
   --radius-pill: 9999px;
+  --watermark-opacity: 0.2;
+  --watermark-size: clamp(160px, 55vw, 240px);
+  --watermark-position: center;
 }
 
 body {
@@ -45,6 +48,7 @@ body {
     opacity: 0;
     transform: translateY(6px);
   }
+
   100% {
     opacity: 1;
     transform: translateY(0);
@@ -52,12 +56,16 @@ body {
 }
 
 @keyframes mascot-float {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: translateY(0) rotate(0deg);
   }
+
   25% {
     transform: translateY(-5px) rotate(1.5deg);
   }
+
   75% {
     transform: translateY(5px) rotate(-1.5deg);
   }
@@ -68,10 +76,12 @@ body {
     transform: scale(0.7);
     opacity: 0;
   }
+
   65% {
     transform: scale(1.08) translateY(-6px);
     opacity: 1;
   }
+
   100% {
     transform: scale(1) translateY(0);
     opacity: 1;
@@ -83,13 +93,16 @@ body {
     transform: scale(0.6);
     opacity: 0;
   }
+
   50% {
     transform: scale(1.12) rotate(-2deg);
     opacity: 1;
   }
+
   75% {
     transform: scale(0.98) rotate(1.5deg);
   }
+
   100% {
     transform: scale(1) rotate(0deg);
     opacity: 1;
@@ -101,10 +114,12 @@ body {
     transform: scale(0) rotate(0deg);
     opacity: 0;
   }
+
   50% {
     transform: scale(1.15) rotate(90deg);
     opacity: 1;
   }
+
   100% {
     transform: scale(0) rotate(180deg);
     opacity: 0;
@@ -112,30 +127,42 @@ body {
 }
 
 @keyframes mascot-breathe {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: scale(1);
   }
+
   50% {
     transform: scale(1.02);
   }
 }
 
 @keyframes mascot-shake {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: translateX(0);
   }
-  20%, 60% {
+
+  20%,
+  60% {
     transform: translateX(-4px);
   }
-  40%, 80% {
+
+  40%,
+  80% {
     transform: translateX(4px);
   }
 }
 
 @keyframes mascot-float-slow {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: translateY(0);
   }
+
   50% {
     transform: translateY(-3px);
   }
@@ -169,8 +196,96 @@ body {
   animation: mascot-sparkle 1.8s ease-in-out infinite;
 }
 
+/* ==============================================================================
+   ANIMASI & TEKSTUR HERO BANNER BERMEREK (Hanya transform & opacity)
+   ============================================================================== */
+.hero-fabric-weave {
+  background-image:
+    repeating-linear-gradient(45deg,
+      rgba(18, 51, 28, 0.045) 0px,
+      rgba(18, 51, 28, 0.045) 1px,
+      transparent 1px,
+      transparent 10px),
+    repeating-linear-gradient(-45deg,
+      rgba(18, 51, 28, 0.045) 0px,
+      rgba(18, 51, 28, 0.045) 1px,
+      transparent 1px,
+      transparent 10px);
+}
+
+@keyframes hero-hand-wave {
+  0% {
+    transform: rotate(0deg);
+  }
+
+  20% {
+    transform: rotate(16deg);
+  }
+
+  40% {
+    transform: rotate(-10deg);
+  }
+
+  60% {
+    transform: rotate(14deg);
+  }
+
+  80% {
+    transform: rotate(-4deg);
+  }
+
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes hero-twinkle {
+
+  0%,
+  100% {
+    opacity: 0.4;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes hero-needle-drift {
+
+  0%,
+  100% {
+    transform: translateX(0px);
+  }
+
+  50% {
+    transform: translateX(4px);
+  }
+}
+
+.anim-hero-wave {
+  animation: hero-hand-wave 0.9s ease-in-out 0.15s 1;
+}
+
+.anim-hero-twinkle {
+  animation: hero-twinkle 3s ease-in-out infinite;
+}
+
+.anim-hero-twinkle-delay-1 {
+  animation: hero-twinkle 3s ease-in-out 1s infinite;
+}
+
+.anim-hero-twinkle-delay-2 {
+  animation: hero-twinkle 3s ease-in-out 2s infinite;
+}
+
+.anim-hero-needle {
+  animation: hero-needle-drift 6s ease-in-out infinite;
+}
+
 /* Reduced Motion & Pengaturan Manual Animasi Mati */
 @media (prefers-reduced-motion: reduce) {
+
   .anim-mascot-ajakan,
   .anim-mascot-tercapai,
   .anim-mascot-melampaui,
@@ -181,6 +296,15 @@ body {
     animation: mascot-fade-in 0.2s ease-out forwards !important;
     transform: none !important;
   }
+
+  .anim-hero-wave,
+  .anim-hero-twinkle,
+  .anim-hero-twinkle-delay-1,
+  .anim-hero-twinkle-delay-2,
+  .anim-hero-needle {
+    animation: none !important;
+    transform: none !important;
+  }
 }
 
 .mascot-no-motion .anim-mascot-ajakan,
@@ -189,7 +313,46 @@ body {
 .mascot-no-motion .anim-mascot-istirahat,
 .mascot-no-motion .anim-mascot-gagal,
 .mascot-no-motion .anim-mascot-belum-capai,
-.mascot-no-motion .anim-sparkle {
+.mascot-no-motion .anim-sparkle,
+.mascot-no-motion .anim-hero-wave,
+.mascot-no-motion .anim-hero-twinkle,
+.mascot-no-motion .anim-hero-twinkle-delay-1,
+.mascot-no-motion .anim-hero-twinkle-delay-2,
+.mascot-no-motion .anim-hero-needle {
   animation: none !important;
   transform: none !important;
+}
+
+/* ==============================================================================
+   WATERMARK MEREK FIRDAUS COLLECTION (Statis, Ringan, Tidak Dicetak)
+   ============================================================================== */
+.brand-watermark {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: url("/brand/logo-fc.png");
+  background-repeat: no-repeat;
+  background-position: var(--watermark-position);
+  background-size: var(--watermark-size) auto;
+  opacity: var(--watermark-opacity);
+}
+
+@media (min-width: 768px) {
+  :root {
+    --watermark-size: clamp(200px, 26vw, 340px);
+  }
+}
+
+@media print {
+  .brand-watermark {
+    display: none !important;
+  }
+}
+
+@media (forced-colors: active),
+(prefers-contrast: more) {
+  .brand-watermark {
+    display: none !important;
+  }
 }

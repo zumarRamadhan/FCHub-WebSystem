@@ -58,11 +58,11 @@ export default async function PenjahitBerandaPage() {
   const weekRates = Object.values(weekRatesMap).sort((a, b) => a.tarif - b.tarif);
 
   // 2b. Query status pembayaran tunai minggu berjalan dari wage_payments
-  let paymentInfo: { isPaid: boolean; paidAt?: string } = { isPaid: false };
+  let paymentInfo: { isPaid: boolean; paidAt?: string; refNumber?: string } = { isPaid: false };
   try {
     const { data: payments } = await supabase
       .from("wage_payments")
-      .select("id, status, dibayar_pada")
+      .select("id, status, dibayar_pada, nomor_referensi")
       .eq("user_id", user.id)
       .eq("periode_mulai", startDate)
       .eq("status", "dibayar")
@@ -73,6 +73,7 @@ export default async function PenjahitBerandaPage() {
       paymentInfo = {
         isPaid: true,
         paidAt: payments[0].dibayar_pada,
+        refNumber: payments[0].nomor_referensi || undefined,
       };
     }
   } catch {

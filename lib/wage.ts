@@ -472,3 +472,38 @@ export function getPaymentStatusBadgeInfo(
       };
   }
 }
+
+/**
+ * Mendapatkan informasi styling dan label untuk status penerimaan bukti tanda terima upah.
+ * Aturan Bisnis #22:
+ * - 'diterima_ttd'        : Diterima langsung dengan tanda tangan penjahit di tablet owner
+ * - 'diterima_diwakilkan' : Diambil oleh orang lain dengan tanda tangan perwakilan
+ * - 'tanpa_tanda_tangan'  : Dibayar tanpa tanda tangan dengan alasan wajib
+ */
+export function getWageReceiptBadgeInfo(status?: string | null) {
+  switch (status) {
+    case "diterima_ttd":
+      return {
+        label: "Diterima (tanda tangan)",
+        bgClass: "bg-emerald-100",
+        textClass: "text-emerald-900",
+        borderClass: "border-emerald-300",
+      };
+    case "diterima_diwakilkan":
+      return {
+        label: "Diterima (diwakilkan)",
+        bgClass: "bg-sky-100",
+        textClass: "text-sky-900",
+        borderClass: "border-sky-300",
+      };
+    case "tanpa_tanda_tangan":
+      return {
+        label: "Tanpa tanda tangan",
+        bgClass: "bg-amber-100",
+        textClass: "text-amber-900",
+        borderClass: "border-amber-300",
+      };
+    default:
+      return null;
+  }
+}

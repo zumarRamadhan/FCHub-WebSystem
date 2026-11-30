@@ -46,6 +46,7 @@ interface RiwayatClientProps {
     upah: number;
     isPaid: boolean;
     paidAt?: string;
+    refNumber?: string;
     startDate: string;
     endDate: string;
   };
@@ -167,7 +168,12 @@ export function RiwayatClient({ initialEntries, weekSummary }: RiwayatClientProp
               {weekSummary.isPaid ? (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-pill bg-positive/10 text-positive text-[12px] font-semibold border border-positive/20">
                   <CheckCircle2 className="w-3.5 h-3.5 stroke-[2.5]" />
-                  Upah minggu ini: Sudah dibayar ({weekSummary.paidAt ? formatDateId(weekSummary.paidAt) : "Sabtu"})
+                  Upah minggu ini: Sudah diterima ({weekSummary.paidAt ? formatDateId(weekSummary.paidAt) : "Sabtu"})
+                  {weekSummary.refNumber && (
+                    <span className="font-mono text-[11px] opacity-90 ml-0.5 font-semibold">
+                      · {weekSummary.refNumber}
+                    </span>
+                  )}
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-pill bg-warning/10 text-warning text-[12px] font-semibold border border-warning/20">
@@ -263,13 +269,12 @@ export function RiwayatClient({ initialEntries, weekSummary }: RiwayatClientProp
                       {isApproved ? "Upah Disetujui:" : "Estimasi Upah:"}
                     </span>
                     <strong
-                      className={`text-[15px] font-semibold tabular-nums block ${
-                        isApproved
-                          ? "text-forest-900"
-                          : isRejected
+                      className={`text-[15px] font-semibold tabular-nums block ${isApproved
+                        ? "text-forest-900"
+                        : isRejected
                           ? "text-muted line-through"
                           : "text-muted"
-                      }`}
+                        }`}
                     >
                       {formatRupiah(
                         (isApproved ? item.qty_disetujui || 0 : item.qty) * item.tarif_snapshot

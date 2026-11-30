@@ -4,7 +4,6 @@ import * as React from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
-  Banknote,
   Briefcase,
   Calendar,
   CheckCircle2,
@@ -15,6 +14,8 @@ import {
   XCircle,
   Filter,
   History,
+  Printer,
+  PenTool,
 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -27,10 +28,21 @@ import {
   formatTarifPerPcs,
   formatMultiTarifSummary,
 } from "@/lib/format";
-import { getPaymentStatusBadgeInfo } from "@/lib/wage";
-import { WeeklyWagePaymentStatus, WagePaymentProjectDetail } from "@/lib/types/database";
-import { markWagePaidAction } from "@/app/owner/rekap/actions";
+import { getPaymentStatusBadgeInfo, getWageReceiptBadgeInfo } from "@/lib/wage";
+import {
+  WeeklyWagePaymentStatus,
+  WagePaymentProjectDetail,
+  WageReceiptStatus,
+  WageRecipientType,
+} from "@/lib/types/database";
+import { cancelWagePaymentAction } from "@/app/owner/rekap/actions";
 import { addDays, getTodayJakarta } from "@/lib/dates";
+import { HandoverModal, HandoverTailorItem } from "@/components/wage/HandoverModal";
+import { ReceiptSlipModal, ReceiptSlipData } from "@/components/wage/ReceiptSlipModal";
+import {
+  CompleteSignatureModal,
+  CompleteSignaturePaymentData,
+} from "@/components/wage/CompleteSignatureModal";
 
 export interface TailorDetailData {
   penjahit: {
@@ -98,6 +110,15 @@ export interface TailorDetailData {
     dibayar_pada: string;
     dibatalkan_pada: string | null;
     alasan_batal: string | null;
+    nomor_referensi: string | null;
+    status_penerimaan: WageReceiptStatus | null;
+    diterima_pada: string | null;
+    penerima_jenis: WageRecipientType | null;
+    penerima_nama: string | null;
+    penerima_hubungan: string | null;
+    tanda_tangan_path: string | null;
+    alasan_tanpa_ttd: string | null;
+    bukti_sha256: string | null;
     dibayar_oleh_nama: string;
     dibatalkan_oleh_nama: string | null;
   }>;
@@ -126,17 +147,30 @@ export function PenjahitDetailClient({ data }: DetailProps) {
   // State Accordion Rincian Multi-Tarif Proyek Terbuka
   const [expandedProjectRates, setExpandedProjectRates] = React.useState<Record<string, boolean>>({});
 
-  // State Modal Bayar Sisa
-  const [payTargetWeek, setPayTargetWeek] = React.useState<{
-    week_start: string;
-    week_end: string;
-    total_pcs: number;
-    sisa: number;
-    project_details: WagePaymentProjectDetail[];
-  } | null>(null);
-  const [payNote, setPayNote] = React.useState("");
-  const [isSubmittingPay, setIsSubmittingPay] = React.useState(false);
-  const [paySuccessMsg, setPaySuccessMsg] = React.useState<string | null>(null);
+  // State Modal Serah Terima Upah Tablet
+  const [isHandoverOpen, setIsHandoverOpen] = React.useState(false);
+  const [handoverQueue, setHandoverQueue] = React.useState<HandoverTailorItem[]>([]);
+
+  // State Modal Cetak Slip Bukti Penerimaan Upah Resmi
+  const [receiptModalData, setReceiptModalData] = React.useState<ReceiptSlipData | null>(null);
+
+  // State Modal Lengkapi Tanda Tangan
+  const [completeSigPayment, setCompleteSigPayment] =
+    React.useState<CompleteSignaturePaymentData | null>(null);
+
+  // State Modal Batalkan Pembayaran (Khusus Status tanpa_tanda_tangan)
+  const [cancelModalPayment, setCancelModalPayment] = React.useState<
+    TailorDetailData["paymentsHistory"][0] | null
+  >(null);
+  const [cancelReason, setCancelReason] = React.useState("");
+  const [cancelError, setCancelError] = React.useState<string | null>(null);
+  const [isSubmittingCancel, setIsSubmittingCancel] = React.useState(false);
+  const [toastMessage, setToastMessage] = React.useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 3500);
+  };
 
   // Inisial Penjahit
   const initials = penjahit.nama
@@ -153,29 +187,75 @@ export function PenjahitDetailClient({ data }: DetailProps) {
     }));
   };
 
-  // Tangani Submit Pembayaran Tunai Sisa
-  const handleConfirmPay = async () => {
-    if (!payTargetWeek) return;
-    setIsSubmittingPay(true);
+  // Handler Buka Layar Serah Terima untuk Minggu Tertentu
+  const handleOpenHandoverWeek = (weekItem: TailorDetailData["weeklyHistory"][0]) => {
+    const item: HandoverTailorItem = {
+      user_id: penjahit.id,
+      nama_penjahit: penjahit.nama,
+      username_penjahit: penjahit.username,
+      week_start: weekItem.week_start,
+      week_end: weekItem.week_end,
+      sisa: weekItem.sisa,
+      total_pcs_saat_ini: weekItem.total_pcs,
+      upah_saat_ini: weekItem.total_upah,
+      rincian: weekItem.project_details.map((pd) => ({
+        nama_proyek: pd.nama_proyek,
+        tarif_snapshot: pd.tarif_snapshot,
+        total_pcs: pd.total_pcs,
+        subtotal: pd.subtotal,
+      })),
+    };
+    setHandoverQueue([item]);
+    setIsHandoverOpen(true);
+  };
 
-    const result = await markWagePaidAction({
-      userId: penjahit.id,
-      weekStartDate: payTargetWeek.week_start,
-      catatan: payNote || undefined,
+  // Handler Buka Modal Slip Bukti Resmi dari Item Transaksi
+  const handleOpenReceiptSlip = (pay: TailorDetailData["paymentsHistory"][0]) => {
+    setReceiptModalData({
+      nomor_referensi: pay.nomor_referensi || "UPH-TERKAIT",
+      nama_penjahit: penjahit.nama,
+      periode_mulai: pay.periode_mulai,
+      periode_selesai: pay.periode_selesai,
+      total_pcs: pay.total_pcs,
+      jumlah: pay.jumlah,
+      rincian: pay.rincian || [],
+      status_penerimaan: pay.status_penerimaan || "tanpa_tanda_tangan",
+      diterima_pada: pay.diterima_pada || pay.dibayar_pada,
+      penerima_jenis: pay.penerima_jenis || "sendiri",
+      penerima_nama: pay.penerima_nama || undefined,
+      penerima_hubungan: pay.penerima_hubungan || undefined,
+      tanda_tangan_path: pay.tanda_tangan_path || undefined,
+      alasan_tanpa_ttd: pay.alasan_tanpa_ttd || undefined,
+      bukti_sha256: pay.bukti_sha256 || undefined,
+      dibayar_oleh_nama: pay.dibayar_oleh_nama,
+    });
+  };
+
+  // Handler Konfirmasi Batalkan Pembayaran (Khusus tanpa_tanda_tangan)
+  const handleConfirmCancel = async () => {
+    if (!cancelModalPayment) return;
+    setCancelError(null);
+
+    if (!cancelReason.trim()) {
+      setCancelError("Alasan pembatalan wajib diisi.");
+      return;
+    }
+
+    setIsSubmittingCancel(true);
+    const res = await cancelWagePaymentAction({
+      paymentId: cancelModalPayment.id,
+      alasan: cancelReason.trim(),
     });
 
-    if (result.success) {
-      setPaySuccessMsg(
-        `Pembayaran tunai sebesar ${formatRupiah(payTargetWeek.sisa)} berhasil dicatat.`
-      );
-      setPayTargetWeek(null);
-      setPayNote("");
-      // Refresh state lokal
+    setIsSubmittingCancel(false);
+    if (res.success) {
+      showToast("Catatan pembayaran berhasil dibatalkan.");
+      setCancelModalPayment(null);
+      setCancelReason("");
       window.location.reload();
     } else {
-      alert(result.error || "Gagal mencatat pembayaran.");
+      setCancelError(res.error || "Gagal membatalkan catatan pembayaran.");
     }
-    setIsSubmittingPay(false);
   };
 
   // Filter Proyek & Histori Mingguan
@@ -217,14 +297,14 @@ export function PenjahitDetailClient({ data }: DetailProps) {
       </div>
 
       {/* Pesan Sukses Toast */}
-      {paySuccessMsg && (
+      {toastMessage && (
         <div className="p-3.5 bg-lime-100/90 border border-lime-300 rounded-card text-[13px] text-forest-900 font-medium flex items-center justify-between">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-positive shrink-0" />
-            <span>{paySuccessMsg}</span>
+            <span>{toastMessage}</span>
           </div>
           <button
-            onClick={() => setPaySuccessMsg(null)}
+            onClick={() => setToastMessage(null)}
             className="text-[12px] font-bold text-forest-900 underline"
           >
             Tutup
@@ -834,33 +914,25 @@ export function PenjahitDetailClient({ data }: DetailProps) {
                         </div>
                       )}
 
-                      {/* Baris Tombol Aksi "Tandai Dibayar" jika masih ada Sisa Upah */}
+                      {/* Baris Tombol Aksi Serahkan Upah jika masih ada Sisa Upah */}
                       {item.sisa > 0 && (
-                        <div className="pt-2 flex items-center justify-between bg-lime-50/70 p-3 rounded-panel border border-lime-200">
+                        <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-lime-50/70 p-3 rounded-panel border border-lime-200">
                           <div>
                             <span className="text-[11px] font-bold text-forest-900 block">
                               Sisa Upah Belum Dibayar: {formatRupiah(item.sisa)}
                             </span>
                             <span className="text-[11px] text-muted">
-                              Bayar sisa upah tunai untuk minggu ini
+                              Serahkan upah tunai dengan bukti tanda tangan di tablet
                             </span>
                           </div>
                           <Button
                             variant="primary"
                             size="sm"
-                            onClick={() =>
-                              setPayTargetWeek({
-                                week_start: item.week_start,
-                                week_end: item.week_end,
-                                total_pcs: item.total_pcs,
-                                sisa: item.sisa,
-                                project_details: item.project_details,
-                              })
-                            }
-                            className="h-8 px-3 text-[12px]"
+                            onClick={() => handleOpenHandoverWeek(item)}
+                            className="h-8 px-3 text-[12px] bg-forest-900 text-lime-400 hover:bg-forest-800 shrink-0 self-start sm:self-auto"
                           >
-                            <Banknote className="w-3.5 h-3.5 mr-1" />
-                            Tandai Dibayar
+                            <PenTool className="w-3.5 h-3.5 mr-1" />
+                            Serahkan Upah
                           </Button>
                         </div>
                       )}
@@ -897,6 +969,10 @@ export function PenjahitDetailClient({ data }: DetailProps) {
           <div className="space-y-3">
             {data.paymentsHistory.map((pay) => {
               const isCancelled = pay.status === "dibatalkan";
+              const pReceiptBadge = pay.status_penerimaan
+                ? getWageReceiptBadgeInfo(pay.status_penerimaan)
+                : null;
+              const isTanpaTtd = pay.status_penerimaan === "tanpa_tanda_tangan";
 
               return (
                 <div
@@ -907,9 +983,9 @@ export function PenjahitDetailClient({ data }: DetailProps) {
                       : "bg-surface border-line"
                   }`}
                 >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-2">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span
                           className={`text-[16px] font-bold tabular-nums ${
                             isCancelled ? "text-negative line-through" : "text-forest-900"
@@ -917,24 +993,99 @@ export function PenjahitDetailClient({ data }: DetailProps) {
                         >
                           {formatRupiah(pay.jumlah)}
                         </span>
+                        {pay.nomor_referensi && (
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-muted border border-line text-ink font-semibold">
+                            {pay.nomor_referensi}
+                          </span>
+                        )}
                         {isCancelled ? (
-                          <span className="inline-flex items-center px-2 py-0.2 rounded-pill bg-negative/10 text-negative text-[10.5px] font-bold">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-pill bg-negative/10 text-negative text-[10.5px] font-bold">
                             Dibatalkan
                           </span>
                         ) : (
-                          <span className="inline-flex items-center px-2 py-0.2 rounded-pill bg-lime-100 text-positive text-[10.5px] font-bold">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-pill bg-lime-100 text-positive text-[10.5px] font-bold">
                             Dibayar Tunai
                           </span>
                         )}
+                        {pReceiptBadge && !isCancelled && (
+                          <span
+                            className={`text-[10px] px-2 py-0.5 rounded-pill font-semibold border ${pReceiptBadge.bgClass} ${pReceiptBadge.textClass} ${pReceiptBadge.borderClass}`}
+                          >
+                            {pReceiptBadge.label}
+                          </span>
+                        )}
                       </div>
-                      <p className="text-[12px] text-muted mt-0.5">
+
+                      <p className="text-[12px] text-muted">
                         Periode: {formatDateId(pay.periode_mulai)} – {formatDateId(pay.periode_selesai)} · Dicatat oleh: {pay.dibayar_oleh_nama} ({formatDateId(pay.dibayar_pada)})
                       </p>
+
+                      {/* Penerima Diwakilkan / Tanpa TTD */}
+                      {pay.penerima_jenis === "diwakilkan" && (
+                        <div className="text-[11.5px] text-muted">
+                          Diwakilkan oleh: <strong>{pay.penerima_nama}</strong> ({pay.penerima_hubungan})
+                        </div>
+                      )}
+                      {isTanpaTtd && pay.alasan_tanpa_ttd && (
+                        <div className="text-[11.5px] text-[#B77407]">
+                          Alasan tanpa tanda tangan: <em>{pay.alasan_tanpa_ttd}</em>
+                        </div>
+                      )}
                     </div>
 
-                    <span className="text-[12px] font-medium text-muted">
-                      {formatNumber(pay.total_pcs)} pcs disetujui
-                    </span>
+                    <div className="flex flex-col sm:items-end gap-1.5 shrink-0">
+                      <span className="text-[12px] font-medium text-muted">
+                        {formatNumber(pay.total_pcs)} pcs disetujui
+                      </span>
+
+                      {!isCancelled && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => handleOpenReceiptSlip(pay)}
+                            className="h-7 px-2.5 text-[11px]"
+                            title="Cetak Bukti Penerimaan Upah Resmi"
+                          >
+                            <Printer className="w-3 h-3 mr-1" />
+                            Slip Bukti
+                          </Button>
+
+                          {isTanpaTtd && (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() =>
+                                setCompleteSigPayment({
+                                  id: pay.id,
+                                  nama_penjahit: penjahit.nama,
+                                  nomor_referensi: pay.nomor_referensi || "UPH-TERKAIT",
+                                  jumlah: pay.jumlah,
+                                  alasan_tanpa_ttd: pay.alasan_tanpa_ttd,
+                                })
+                              }
+                              className="h-7 px-2 text-[11px] text-[#B77407] border-[#B77407]/40 hover:bg-[#B77407]/10"
+                              title="Lengkapi Tanda Tangan Penjahit"
+                            >
+                              <PenTool className="w-3 h-3 mr-1" />
+                              Lengkapi TTD
+                            </Button>
+                          )}
+
+                          {/* Aturan 22e: Hanya status tanpa_tanda_tangan yang dapat dibatalkan */}
+                          {isTanpaTtd && (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => setCancelModalPayment(pay)}
+                              className="h-7 px-2 text-[11px] text-negative hover:bg-negative/10 border-negative/20"
+                            >
+                              Batalkan
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   {/* Rincian Perhitungan Upah Proyek per Pembayaran */}
@@ -978,99 +1129,104 @@ export function PenjahitDetailClient({ data }: DetailProps) {
         )}
       </Card>
 
-      {/* ==============================================================================
-          DIALOG MODAL: TANDAI DIBAYAR SISA (DARI HALAMAN DETAIL)
-          ============================================================================== */}
+      {/* Toast Notifikasi */}
+      {toastMessage && (
+        <div
+          role="status"
+          className="fixed top-5 left-1/2 -translate-x-1/2 z-50 bg-forest-900 text-lime-400 px-4 py-2.5 rounded-pill shadow-2xl text-[13px] font-semibold flex items-center gap-2 border border-lime-400/30 animate-in fade-in slide-in-from-top-4 duration-200"
+        >
+          <CheckCircle2 className="w-4 h-4 text-lime-400 stroke-[2.5]" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
+
+      {/* 1. Modal Layar Penuh Serah Terima Upah Tablet Owner (Kiosk) */}
+      <HandoverModal
+        isOpen={isHandoverOpen}
+        tailorQueue={handoverQueue}
+        currentIndex={0}
+        onClose={() => setIsHandoverOpen(false)}
+        onSuccess={(_id, ref) => {
+          showToast(`Serah terima upah berhasil disimpan! (No. Ref: ${ref || "UPH"})`);
+          window.location.reload();
+        }}
+        onNavigateNext={() => setIsHandoverOpen(false)}
+      />
+
+      {/* 2. Modal Cetak Bukti Tanda Terima Resmi A5 / A4 / PDF */}
+      <ReceiptSlipModal
+        isOpen={!!receiptModalData}
+        data={receiptModalData}
+        onClose={() => setReceiptModalData(null)}
+      />
+
+      {/* 3. Modal Khusus Lengkapi Tanda Tangan */}
+      <CompleteSignatureModal
+        isOpen={!!completeSigPayment}
+        payment={completeSigPayment}
+        onClose={() => setCompleteSigPayment(null)}
+        onSuccess={() => {
+          showToast("Tanda tangan tanda terima berhasil dilengkapi!");
+          window.location.reload();
+        }}
+      />
+
+      {/* 4. Dialog Batalkan Pembayaran (Khusus tanpa_tanda_tangan) */}
       <Dialog
-        isOpen={!!payTargetWeek}
-        onClose={() => setPayTargetWeek(null)}
-        title="Konfirmasi Pembayaran Sisa Upah"
-        subtitle="Pastikan uang tunai telah diserahkan langsung kepada penjahit."
+        isOpen={!!cancelModalPayment}
+        onClose={() => setCancelModalPayment(null)}
+        title="Batalkan Catatan Pembayaran"
+        subtitle="Catatan pembayaran tidak akan dihapus, melainkan ditandai sebagai dibatalkan untuk audit trail."
       >
-        {payTargetWeek && (
-          <div className="space-y-3.5 py-1 text-[13px]">
-            <div className="p-3 bg-surface-muted rounded-panel border border-line space-y-1.5">
+        {cancelModalPayment && (
+          <div className="space-y-3 py-1 text-[13px]">
+            <div className="p-3 bg-surface-muted rounded-panel border border-line space-y-1">
               <div className="flex justify-between">
-                <span className="text-muted">Nama Penjahit:</span>
-                <strong className="text-ink">{penjahit.nama}</strong>
+                <span className="text-muted">Nominal:</span>
+                <strong className="text-ink">{formatRupiah(cancelModalPayment.jumlah)}</strong>
               </div>
               <div className="flex justify-between">
-                <span className="text-muted">Periode Minggu:</span>
-                <span>
-                  {formatDateId(payTargetWeek.week_start)} - {formatDateId(payTargetWeek.week_end)}
-                </span>
+                <span className="text-muted">Tanggal Dicatat:</span>
+                <span>{formatDateId(cancelModalPayment.dibayar_pada)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-muted">Total Disetujui:</span>
-                <span className="font-semibold">{formatNumber(payTargetWeek.total_pcs)} pcs</span>
+                <span className="text-muted">Dicatat Oleh:</span>
+                <span>{cancelModalPayment.dibayar_oleh_nama}</span>
               </div>
             </div>
 
-            {/* Rincian Upah per Proyek dengan Formula Standar */}
-            {payTargetWeek.project_details && payTargetWeek.project_details.length > 0 && (
-              <div className="p-3 bg-surface rounded-panel border border-line space-y-1">
-                <span className="text-[11px] font-bold text-muted uppercase block mb-1">
-                  Rincian Upah per Proyek:
-                </span>
-                {payTargetWeek.project_details.map((pd) => (
-                  <div
-                    key={pd.project_id}
-                    className="flex justify-between items-center text-[12px] font-mono"
-                  >
-                    <span className="text-ink font-sans">{pd.nama_proyek}</span>
-                    <span className="text-forest-900 font-semibold">
-                      {formatWageCalculation(pd.total_pcs, pd.tarif_snapshot, pd.subtotal)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Nominal Pembayaran Sisa */}
-            <div className="p-3.5 bg-lime-100/60 rounded-panel border border-lime-300/80 flex items-center justify-between">
-              <div>
-                <span className="text-[11px] font-semibold text-positive uppercase block">
-                  Jumlah Dibayar Tunai (Sisa):
-                </span>
-                <div className="text-[22px] font-bold text-forest-900 tabular-nums">
-                  {formatRupiah(payTargetWeek.sisa)}
-                </div>
-              </div>
-              <span className="text-[11px] font-semibold text-positive bg-white px-2 py-0.5 rounded-pill border border-positive/30">
-                Bayar Sisa
-              </span>
-            </div>
-
-            {/* Catatan Opsional */}
             <div>
-              <label className="block text-[12px] font-semibold text-muted uppercase tracking-wider mb-1">
-                Catatan Pembayaran (Opsional):
+              <label className="block text-[12px] font-semibold text-ink uppercase tracking-wider mb-1">
+                Alasan Pembatalan (Wajib): <span className="text-negative">*</span>
               </label>
-              <input
-                type="text"
-                placeholder="Contoh: Diserahkan tunai di kantor"
-                value={payNote}
-                onChange={(e) => setPayNote(e.target.value)}
-                className="w-full px-3 py-2 rounded-panel border border-line bg-surface-muted text-ink text-[13px] focus:outline-none focus:border-forest-900"
+              <textarea
+                rows={3}
+                placeholder="Sebutkan alasan pembatalan (contoh: Salah nominal, penjahit belum menerima tunai, dll.)"
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                className="w-full p-2.5 rounded-panel border border-line bg-surface-muted text-ink text-[13px] focus:outline-none focus:border-forest-900"
               />
+              {cancelError && (
+                <p className="text-[12px] text-negative mt-1 font-medium">{cancelError}</p>
+              )}
             </div>
 
             <div className="pt-3 flex items-center justify-end gap-2 border-t border-line/60 mt-4">
               <Button
                 type="button"
                 variant="secondary"
-                onClick={() => setPayTargetWeek(null)}
-                disabled={isSubmittingPay}
+                onClick={() => setCancelModalPayment(null)}
+                disabled={isSubmittingCancel}
               >
-                Batal
+                Tutup
               </Button>
               <Button
                 type="button"
-                variant="primary"
-                onClick={handleConfirmPay}
-                disabled={isSubmittingPay}
+                variant="danger"
+                onClick={handleConfirmCancel}
+                disabled={isSubmittingCancel || !cancelReason.trim()}
               >
-                {isSubmittingPay ? "Menyimpan..." : "Konfirmasi Bayar Tunai"}
+                {isSubmittingCancel ? "Membatalkan..." : "Konfirmasi Pembatalan"}
               </Button>
             </div>
           </div>

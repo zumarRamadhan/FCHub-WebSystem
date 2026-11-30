@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { Lock, AlertCircle, ArrowRight, Package } from "lucide-react";
 import { Card, CardHeader, CardContent } from "@/components/ui/card";
@@ -91,6 +92,17 @@ export default function LoginPage() {
 
         {/* Kartu Form Login */}
         <Card className="p-6 sm:p-7 shadow-card">
+          <div className="flex justify-center mb-4 sm:mb-5">
+            <Image
+              src="/brand/logo-fc.png"
+              alt="Firdaus Collection Tas Souvenir"
+              width={589}
+              height={500}
+              priority
+              className="h-[78px] sm:h-[104px] w-auto object-contain"
+            />
+          </div>
+
           <CardHeader
             className="mb-4"
             icon={<Lock className="w-5 h-5 text-forest-900" />}

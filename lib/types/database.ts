@@ -156,6 +156,8 @@ export interface WeeklyWageView {
  * Tabel: public.wage_payments (Catatan Pembayaran Tunai Mingguan)
  */
 export type WagePaymentStatus = "dibayar" | "dibatalkan";
+export type WageReceiptStatus = "diterima_ttd" | "diterima_diwakilkan" | "tanpa_tanda_tangan";
+export type WageRecipientType = "sendiri" | "diwakilkan";
 
 export interface WageRateBreakdown {
   tarif: number;
@@ -191,6 +193,37 @@ export interface DbWagePayment {
   dibatalkan_pada: string | null;
   alasan_batal: string | null;
   created_at: string;
+  // Kolom Baru: Tanda Terima & Bukti Serah Terima Tunai (Tahap A)
+  nomor_referensi: string;
+  status_penerimaan: WageReceiptStatus;
+  diterima_pada: string | null;
+  penerima_jenis: WageRecipientType;
+  penerima_nama: string | null;
+  penerima_hubungan: string | null;
+  tanda_tangan_path: string | null;
+  tanda_tangan_sha256: string | null;
+  bukti_sha256: string;
+  alasan_tanpa_ttd: string | null;
+}
+
+/**
+ * Tabel: public.wage_payment_events (Log Audit Append-Only)
+ */
+export type WagePaymentEventType =
+  | "dibayar"
+  | "dilengkapi_tanda_tangan"
+  | "dibatalkan"
+  | "dipersoalkan";
+
+export interface DbWagePaymentEvent {
+  id: string;
+  user_id: string;
+  periode_mulai: string;
+  payment_id: string | null;
+  jenis: WagePaymentEventType;
+  pelaku: string;
+  catatan: string | null;
+  dibuat_pada: string;
 }
 
 /**
@@ -226,6 +259,10 @@ export interface WageStatusView {
   tanggal_bayar_terakhir: string | null;
   dibayar_oleh_nama: string | null;
   total_transaksi_bayar: number;
+  // Kolom Baru di akhir view (Tahap A)
+  status_penerimaan?: WageReceiptStatus | null;
+  nomor_referensi?: string | null;
+  diterima_pada?: string | null;
 }
 
 /**
@@ -298,6 +335,10 @@ export interface TailorWeeklyHistoryView {
     tarif_rata_rata: number;
     rincian_tarif: WageRateBreakdown[];
   }>;
+  // Kolom Baru di akhir view (Tahap A)
+  status_penerimaan?: WageReceiptStatus | null;
+  nomor_referensi?: string | null;
+  diterima_pada?: string | null;
 }
 
 /**

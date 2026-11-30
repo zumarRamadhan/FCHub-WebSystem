@@ -19,7 +19,9 @@ import {
   CheckCircle2,
   RefreshCw,
   Sparkles,
-  UploadCloud,
+  Camera,
+  FolderOpen,
+  Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -136,7 +138,13 @@ export function StockListClient({
   const [formLokasi, setFormLokasi] = React.useState<string>("");
   const [formCatatan, setFormCatatan] = React.useState<string>("");
   const [photoDrafts, setPhotoDrafts] = React.useState<PhotoDraft[]>([]);
+  const [photoError, setPhotoError] = React.useState<string | null>(null);
+  const [replacingPhotoId, setReplacingPhotoId] = React.useState<string | null>(null);
   const [uploadProgressText, setUploadProgressText] = React.useState<string>("");
+
+  const cameraInputRef = React.useRef<HTMLInputElement | null>(null);
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
+  const replaceInputRef = React.useRef<HTMLInputElement | null>(null);
 
   // Auto-generate random kode barang
   const generateRandomKode = () => {
@@ -148,22 +156,100 @@ export function StockListClient({
     setFormKode(`BRG-${rand}`);
   };
 
-  // Handle Photo selection & client-side compression
+  // Handle Photo selection & client-side compression (lebar maks 1024px, kualitas ~0.8)
   const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (!files || files.length === 0) return;
+    if (!files || files.length === 0) {
+      setReplacingPhotoId(null);
+      e.target.value = "";
+      return;
+    }
 
+    setPhotoError(null);
+
+    // Mode Ganti Foto Tertentu
+    if (replacingPhotoId) {
+      const targetId = replacingPhotoId;
+      setReplacingPhotoId(null);
+      const file = files[0];
+      e.target.value = "";
+
+      let previewUrl = "";
+      try {
+        previewUrl = URL.createObjectURL(file);
+      } catch {
+        setPhotoError("Gagal mengakses file foto dari perangkat atau kamera.");
+        return;
+      }
+
+      setPhotoDrafts((prev) =>
+        prev.map((d) => {
+          if (d.id !== targetId) return d;
+          if (d.previewUrl) URL.revokeObjectURL(d.previewUrl);
+          return {
+            ...d,
+            originalFile: file,
+            previewUrl,
+            fullBlob: undefined,
+            thumbBlob: undefined,
+            status: "compressing",
+            errorMessage: undefined,
+          };
+        })
+      );
+
+      try {
+        const compressed = await compressClientImage(file, {
+          maxFullDimension: 1024,
+          fullQuality: 0.8,
+        });
+        setPhotoDrafts((prev) =>
+          prev.map((d) =>
+            d.id === targetId
+              ? {
+                  ...d,
+                  fullBlob: compressed.fullBlob,
+                  thumbBlob: compressed.thumbBlob,
+                  status: "ready",
+                }
+              : d
+          )
+        );
+      } catch (err: unknown) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Gagal memproses foto. Pastikan format JPG/PNG/WebP dan ukuran maks 10 MB.";
+        setPhotoError(msg);
+        setPhotoDrafts((prev) =>
+          prev.map((d) =>
+            d.id === targetId ? { ...d, status: "error", errorMessage: msg } : d
+          )
+        );
+      }
+      return;
+    }
+
+    // Mode Tambah Foto Baru
     const remainingSlots = 5 - photoDrafts.length;
     if (remainingSlots <= 0) {
-      alert("Maksimal 5 foto per barang.");
+      setPhotoError("Maksimal 5 foto per barang sudah tercapai.");
+      e.target.value = "";
       return;
     }
 
     const selectedFiles = Array.from(files).slice(0, remainingSlots);
+    e.target.value = "";
 
     for (const file of selectedFiles) {
       const draftId = crypto.randomUUID();
-      const previewUrl = URL.createObjectURL(file);
+      let previewUrl = "";
+      try {
+        previewUrl = URL.createObjectURL(file);
+      } catch {
+        setPhotoError("Gagal membuka pratinjau foto dari perangkat atau kamera.");
+        continue;
+      }
 
       const draft: PhotoDraft = {
         id: draftId,
@@ -175,7 +261,10 @@ export function StockListClient({
       setPhotoDrafts((prev) => [...prev, draft]);
 
       try {
-        const compressed = await compressClientImage(file);
+        const compressed = await compressClientImage(file, {
+          maxFullDimension: 1024,
+          fullQuality: 0.8,
+        });
         setPhotoDrafts((prev) =>
           prev.map((d) =>
             d.id === draftId
@@ -189,7 +278,11 @@ export function StockListClient({
           )
         );
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : "Gagal kompresi";
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Gagal memproses foto. Pastikan format JPG/PNG/WebP dan ukuran maks 10 MB.";
+        setPhotoError(msg);
         setPhotoDrafts((prev) =>
           prev.map((d) =>
             d.id === draftId ? { ...d, status: "error", errorMessage: msg } : d
@@ -197,11 +290,16 @@ export function StockListClient({
         );
       }
     }
+  };
 
-    e.target.value = "";
+  const triggerReplacePhoto = (id: string) => {
+    setPhotoError(null);
+    setReplacingPhotoId(id);
+    replaceInputRef.current?.click();
   };
 
   const removePhotoDraft = (id: string) => {
+    setPhotoError(null);
     setPhotoDrafts((prev) => {
       const target = prev.find((d) => d.id === id);
       if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
@@ -222,6 +320,8 @@ export function StockListClient({
     setFormCatatan("");
     photoDrafts.forEach((d) => URL.revokeObjectURL(d.previewUrl));
     setPhotoDrafts([]);
+    setPhotoError(null);
+    setReplacingPhotoId(null);
     setAddItemError(null);
     setUploadProgressText("");
   };
@@ -1126,72 +1226,159 @@ export function StockListClient({
             />
           </div>
 
-          {/* Baris 6: Unggah Foto (Maks 5 Foto) */}
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-[11.5px] font-bold text-ink">Foto Barang (Maks. 5)</label>
-              <span className="text-[11px] text-muted">{photoDrafts.length} / 5 foto</span>
+          {/* Baris 6: Unggah Foto (Kamera Langsung & Pilih File, Maks 5 Foto) */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <label className="text-[11.5px] font-bold text-ink">
+                Foto Barang (Maks. 5)
+              </label>
+              <span className="text-[11px] text-muted tabular-nums">
+                {photoDrafts.length} / 5 foto
+              </span>
             </div>
 
-            {/* Grid Pratinjau Foto */}
-            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 mb-2">
-              {photoDrafts.map((draft, idx) => (
-                <div
-                  key={draft.id}
-                  className="relative aspect-square rounded-[10px] bg-surface-muted overflow-hidden border border-line group"
+            {/* Dua Pemicu Input Gambar: Ambil Foto (Kamera) & Pilih File */}
+            {photoDrafts.length < 5 && (
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPhotoError(null);
+                    setReplacingPhotoId(null);
+                    cameraInputRef.current?.click();
+                  }}
+                  className="min-h-[44px] px-3 py-2.5 rounded-[14px] border-2 border-dashed border-forest-900/35 bg-lime-100/50 hover:bg-lime-100 hover:border-forest-900 text-forest-900 font-semibold text-[12.5px] flex items-center justify-center gap-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-900 focus-visible:ring-offset-2 active:scale-[0.98]"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={draft.previewUrl}
-                    alt="Pratinjau"
-                    className="w-full h-full object-cover"
-                  />
-                  {idx === 0 && (
-                    <span className="absolute bottom-1 left-1 px-1 py-0.2 rounded bg-forest-900 text-white text-[9px] font-bold">
-                      Sampul
-                    </span>
-                  )}
-                  {draft.status === "compressing" && (
-                    <div className="absolute inset-0 bg-ink/60 text-white flex items-center justify-center text-[10px] p-1 text-center font-medium">
-                      Mengompres...
-                    </div>
-                  )}
-                  {draft.status === "error" && (
-                    <div className="absolute inset-0 bg-negative/80 text-white flex items-center justify-center text-[9px] p-1 text-center font-bold">
-                      Gagal
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => removePhotoDraft(draft.id)}
-                    className="absolute top-1 right-1 w-5 h-5 rounded-full bg-negative text-white flex items-center justify-center opacity-90 hover:opacity-100"
-                    aria-label="Hapus foto"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </div>
-              ))}
+                  <Camera className="w-4 h-4 shrink-0" />
+                  <span>Ambil Foto</span>
+                </button>
 
-              {photoDrafts.length < 5 && (
-                <label className="aspect-square rounded-[10px] border-2 border-dashed border-line hover:border-forest-900/60 bg-surface-muted/50 hover:bg-surface-muted flex flex-col items-center justify-center text-muted hover:text-ink cursor-pointer transition select-none">
-                  <UploadCloud className="w-5 h-5 mb-0.5" />
-                  <span className="text-[10.5px] font-semibold text-center leading-tight">
-                    + Foto
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    multiple
-                    onChange={handlePhotoSelect}
-                    className="hidden"
-                  />
-                </label>
-              )}
-            </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPhotoError(null);
+                    setReplacingPhotoId(null);
+                    fileInputRef.current?.click();
+                  }}
+                  className="min-h-[44px] px-3 py-2.5 rounded-[14px] border border-line bg-surface-muted hover:bg-surface hover:border-forest-900/60 text-ink font-semibold text-[12.5px] flex items-center justify-center gap-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-900 focus-visible:ring-offset-2 active:scale-[0.98]"
+                >
+                  <FolderOpen className="w-4 h-4 shrink-0" />
+                  <span>Pilih File</span>
+                </button>
+              </div>
+            )}
+
+            {/* Input File Tersembunyi (Terhubung ke Handler & State yang Sama) */}
+            <input
+              ref={cameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={handlePhotoSelect}
+              className="sr-only"
+              aria-label="Ambil foto langsung dari kamera belakang"
+            />
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              onChange={handlePhotoSelect}
+              className="sr-only"
+              aria-label="Pilih foto dari galeri atau file perangkat"
+            />
+            <input
+              ref={replaceInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handlePhotoSelect}
+              className="sr-only"
+              aria-label="Pilih foto pengganti"
+            />
+
+            {/* Pesan Error Ramah Bila Akses Kamera/File Gagal atau Format Ditolak */}
+            {photoError && (
+              <div
+                role="alert"
+                className="p-2.5 rounded-[14px] bg-negative/10 border border-negative/25 text-negative text-[12px] flex items-start justify-between gap-2"
+              >
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{photoError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPhotoError(null)}
+                  aria-label="Tutup peringatan foto"
+                  className="min-w-[32px] min-h-[32px] rounded-full flex items-center justify-center hover:bg-negative/15 shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {/* Grid Pratinjau Foto + Tombol Aksi Ganti & Hapus (Minimal 44x44px) */}
+            {photoDrafts.length > 0 && (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {photoDrafts.map((draft, idx) => (
+                  <div
+                    key={draft.id}
+                    className="rounded-[14px] bg-surface-muted border border-line overflow-hidden flex flex-col"
+                  >
+                    <div className="relative aspect-square bg-surface-muted overflow-hidden">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={draft.previewUrl}
+                        alt={`Pratinjau foto barang ${idx + 1}`}
+                        className="w-full h-full object-cover"
+                      />
+                      {idx === 0 && (
+                        <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-pill bg-forest-900 text-white text-[10px] font-bold shadow-sm">
+                          Sampul
+                        </span>
+                      )}
+                      {draft.status === "compressing" && (
+                        <div className="absolute inset-0 bg-ink/60 text-white flex items-center justify-center text-[11px] p-2 text-center font-medium">
+                          Mengompres...
+                        </div>
+                      )}
+                      {draft.status === "error" && (
+                        <div className="absolute inset-0 bg-negative/85 text-white flex items-center justify-center text-[10.5px] p-2 text-center font-bold">
+                          Gagal Diproses
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Tombol Aksi Minimal 44x44px untuk Ganti dan Hapus */}
+                    <div className="flex items-center border-t border-line bg-surface divide-x divide-line">
+                      <button
+                        type="button"
+                        onClick={() => triggerReplacePhoto(draft.id)}
+                        aria-label={`Ganti foto ${idx + 1}`}
+                        title="Ganti foto"
+                        className="min-h-[44px] flex-1 px-2 text-[11.5px] font-semibold text-forest-900 hover:bg-surface-muted flex items-center justify-center gap-1 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-forest-900"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                        <span>Ganti</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removePhotoDraft(draft.id)}
+                        aria-label={`Hapus foto ${idx + 1}`}
+                        title="Hapus foto"
+                        className="min-h-[44px] min-w-[44px] px-2 text-negative hover:bg-negative/10 flex items-center justify-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-negative"
+                      >
+                        <Trash2 className="w-4 h-4 shrink-0" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
 
             <p className="text-[10.5px] text-muted leading-relaxed">
-              Foto otomatis dikompresi di browser (maks 1600px full &amp; 480px thumbnail)
-              sebelum dikirim ke penyimpanan aman.
+              Foto otomatis dikompresi di browser (lebar maks 1024px, kualitas ~0,8) sebelum
+              dikirim agar hemat kuota saat sinyal lemah. Format yang didukung: JPG, PNG, WebP (maks 10 MB).
             </p>
           </div>
 

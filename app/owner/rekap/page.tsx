@@ -37,6 +37,16 @@ interface RawPaymentRow {
   dibayar_pada: string;
   dibatalkan_pada: string | null;
   alasan_batal: string | null;
+  nomor_referensi?: string | null;
+  status_penerimaan?: "diterima_ttd" | "diterima_diwakilkan" | "tanpa_tanda_tangan" | null;
+  diterima_pada?: string | null;
+  penerima_jenis?: "sendiri" | "diwakilkan" | null;
+  penerima_nama?: string | null;
+  penerima_hubungan?: string | null;
+  tanda_tangan_path?: string | null;
+  tanda_tangan_sha256?: string | null;
+  bukti_sha256?: string | null;
+  alasan_tanpa_ttd?: string | null;
   payer: { nama: string } | null;
   canceller: { nama: string } | null;
 }
@@ -190,6 +200,16 @@ export default async function OwnerRekapPage({
         dibayar_pada,
         dibatalkan_pada,
         alasan_batal,
+        nomor_referensi,
+        status_penerimaan,
+        diterima_pada,
+        penerima_jenis,
+        penerima_nama,
+        penerima_hubungan,
+        tanda_tangan_path,
+        tanda_tangan_sha256,
+        bukti_sha256,
+        alasan_tanpa_ttd,
         payer:users!dibayar_oleh ( nama ),
         canceller:users!dibatalkan_oleh ( nama )
       `)
@@ -305,6 +325,15 @@ export default async function OwnerRekapPage({
         dibatalkan_oleh_nama: p.canceller?.nama || null,
         alasan_batal: p.alasan_batal,
         rincian: Array.isArray(p.rincian) ? (p.rincian as ProjectWageDetail[]) : [],
+        nomor_referensi: p.nomor_referensi || undefined,
+        status_penerimaan: p.status_penerimaan || undefined,
+        diterima_pada: p.diterima_pada || undefined,
+        penerima_jenis: p.penerima_jenis || undefined,
+        penerima_nama: p.penerima_nama || undefined,
+        penerima_hubungan: p.penerima_hubungan || undefined,
+        tanda_tangan_path: p.tanda_tangan_path || undefined,
+        alasan_tanpa_ttd: p.alasan_tanpa_ttd || undefined,
+        bukti_sha256: p.bukti_sha256 || undefined,
       }));
 
       return {
@@ -318,6 +347,8 @@ export default async function OwnerRekapPage({
         status_pembayaran: statusPembayaran,
         tanggal_bayar_terakhir: lastPayment?.dibayar_pada || null,
         dibayar_oleh_nama: lastPayment?.payer?.nama || null,
+        status_penerimaan_terakhir: lastPayment?.status_penerimaan || null,
+        nomor_referensi_terakhir: lastPayment?.nomor_referensi || null,
         project_details: Object.values(t.projectDetailsMap),
         payments: paymentRecords,
       };

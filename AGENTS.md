@@ -91,7 +91,8 @@ Empat tabel utama. Rekap upah, progres proyek, dan leaderboard **dihitung dari `
 | `users` | `id`, `nama`, `username`, `role` (`owner` / `penjahit`), `aktif` |
 | `projects` | `id`, `nama`, `target_pcs`, `tarif_per_pcs`, `reward_aktif`, `ambang_reward`, `warna`, `tanggal_mulai`, `deadline`, `status` |
 | `production_entries` | `id`, `user_id`, `project_id`, `tanggal_kerja`, `qty`, `qty_disetujui`, `tarif_snapshot`, `status` (`menunggu` / `disetujui` / `ditolak`), `catatan_owner`, `disetujui_oleh`, `disetujui_pada`, `dibuat_pada` |
-| `wage_payments` | `id`, `user_id`, `periode_mulai`, `periode_selesai`, `total_pcs`, `jumlah`, `rincian` (jsonb), `status` (`dibayar` / `dibatalkan`), `catatan`, `dibayar_oleh`, `dibayar_pada`, `dibatalkan_oleh`, `dibatalkan_pada`, `alasan_batal` |
+| `wage_payments` | `id`, `user_id`, `periode_mulai`, `periode_selesai`, `total_pcs`, `jumlah`, `rincian` (jsonb), `status` (`dibayar` / `dibatalkan`), `catatan`, `dibayar_oleh`, `dibayar_pada`, `dibatalkan_oleh`, `dibatalkan_pada`, `alasan_batal`, `nomor_referensi`, `status_penerimaan` (`diterima_ttd` / `diterima_diwakilkan` / `tanpa_tanda_tangan`), `diterima_pada`, `penerima_jenis` (`sendiri` / `diwakilkan`), `penerima_nama`, `penerima_hubungan`, `tanda_tangan_path`, `tanda_tangan_sha256`, `bukti_sha256`, `alasan_tanpa_ttd` |
+| `wage_payment_events` | `id`, `user_id`, `periode_mulai`, `payment_id`, `jenis` (`dibayar` / `dilengkapi_tanda_tangan` / `dibatalkan` / `dipersoalkan`), `pelaku`, `catatan`, `dibuat_pada` — log audit append-only |
 | `app_settings` | `key` (text pk), `value` (jsonb) — konfigurasi sistem terpusat (ambang anomali, target harian, pola hari_kerja) |
 | `work_calendar` | `tanggal` (date pk), `jenis` (`libur` / `kerja`), `keterangan` (text), `dibuat_oleh`, `dibuat_pada` — hari libur dan pengecualian kalender |
 
@@ -138,8 +139,17 @@ Aturan ini adalah inti sistem. Jangan dilanggar atau diubah tanpa persetujuan ek
    - **Belum dibayar** = sisa selisih pembayaran dari view/fungsi status upah untuk minggu-minggu yang beririsan dengan periode laporan.
    - **Laporan bulanan dan tahunan** memakai `tanggal_kerja` per hari, sehingga minggu yang melewati batas pergantian bulan terbagi ke dalam dua bulan (disengaja, wajib menampilkan catatan penjelasan di UI).
    - **Bonus reward dan kasbon** BELUM termasuk dalam angka pengeluaran upah ini (wajib menampilkan catatan keterangan di UI laporan).
-   - **Mode bulanan, tahunan, dan kustom bersifat laporan (hanya baca)**: tombol aksi "Tandai dibayar" dan "Tandai semua dibayar" HANYA tersedia pada mode mingguan.
+   - **Mode bulanan, tahunan, dan kustom bersifat laporan (hanya baca)**: aksi "Serahkan upah" dan antrean serah terima HANYA tersedia pada mode mingguan.
    - **Semua agregasi dihitung di sisi database (fungsi SQL)**, bukan dihitung secara manual di komponen antarmuka, untuk menjaga konsistensi dan performa cepat pada rentang hingga 1-5 tahun.
+22. **Bukti penerimaan upah tunai dengan tanda tangan penjahit di tablet owner:**
+   - **(a) Pencatatan atomik bersama tanda terima:** Pembayaran upah tunai dicatat bersamaan dengan tanda terima melalui satu fungsi database atomik (`pay_wage_with_signature` atau `pay_wage_without_signature`) yang dilindungi `pg_advisory_xact_lock`. Tidak ada pencatatan pembayaran yang terpisah dari pencatatan tanda terima.
+   - **(b) Status penerimaan:** Setiap pembayaran memiliki satu dari tiga status penerimaan: `diterima_ttd` (diterima langsung dengan tanda tangan penjahit), `diterima_diwakilkan` (diambil oleh orang lain dengan tanda tangan perwakilan), atau `tanpa_tanda_tangan` (dibayar tanpa tanda tangan dengan alasan wajib).
+   - **(c) Ketentuan tanpa tanda tangan:** Pembayaran berstatus `tanpa_tanda_tangan` wajib disertai alasan jelas minimal 10 karakter (misal kendala teknis layar atau kondisi darurat), ditandai secara visual di semua laporan rekap dan riwayat, serta tanda tangan boleh dilengkapi di kemudian hari melalui fungsi `complete_wage_signature`.
+   - **(d) Ketentuan penerimaan diwakilkan:** Penerima yang diwakilkan (`penerima_jenis = 'diwakilkan'`) wajib mencatat nama lengkap penerima (`penerima_nama`) dan hubungan keluarga/kerabat dengan penjahit (`penerima_hubungan`), serta tetap membubuhkan tanda tangan penerima di tablet owner (`status_penerimaan = 'diterima_diwakilkan'`).
+   - **(e) Pembayaran bertanda tangan tidak boleh dibatalkan:** Pembayaran yang telah berstatus `diterima_ttd` atau `diterima_diwakilkan` TIDAK BISA dibatalkan (`cancel_wage_payment` akan menolak dengan pesan jelas). Jika terdapat selisih hitung atau entri susulan pasca serah terima, selisih tersebut ditangani melalui pembayaran tambahan (sisa upah berikutnya), bukan membatalkan tanda terima yang sah. Pembatalan hanya diizinkan untuk status `tanpa_tanda_tangan` dengan alasan wajib.
+   - **(f) Bukti tidak dapat diubah (tamper-proof snapshot & hash SHA-256):** Jumlah rupiah dan rincian per proyek yang ditandatangani disimpan sebagai salinan permanen bersama sidik SHA-256 tanda tangan (`tanda_tangan_sha256`) dan sidik gabungan bukti transaksi (`bukti_sha256` dari nomor referensi, user_id, periode, jumlah, rincian, sidik tanda tangan, dan timestamp) menggunakan fungsi kriptografi database (`pgcrypto`). Nilai ini tidak dapat diubah setelah dicatat.
+   - **(g) Tanda tangan hanya di tablet owner:** Penjahit TIDAK menandatangani tanda terima melalui HP miliknya sendiri. Penandatanganan dilakukan langsung di layar tablet/perangkat owner saat proses serah terima uang tunai di konveksi hari Sabtu. Penjahit hanya dapat melihat riwayat tanda terima miliknya tanpa akses ke berkas tanda tangan.
+   - **(h) Tidak ada jalur pembayaran massal atau tanpa jejak:** Tombol lama "Tandai semua dibayar" dihapus sepenuhnya dan fungsi `mark_wage_paid` ditutup dari eksekusi langsung tanpa tanda terima/alasan. Setiap transaksi pembayaran, pelengkapan tanda tangan, pembatalan, maupun perselisihan upah dicatat secara append-only di tabel audit `wage_payment_events` yang menolak operasi UPDATE dan DELETE.
 
 Pertanyaan yang masih terbuka (jangan berasumsi di kode tanpa menandainya dengan `TODO(owner)`): apakah ada tahap kerja dengan tarif berbeda, apakah tarif sama untuk semua penjahit dalam satu proyek, apakah satu penjahit boleh input lebih dari sekali sehari.
 
@@ -171,6 +181,8 @@ Pertanyaan yang masih terbuka (jangan berasumsi di kode tanpa menandainya dengan
 - Komponen kecil dan fokus; hindari file lebih dari sekitar 250 baris.
 - Tangani state loading, kosong, dan error di setiap halaman data.
 - Pesan error untuk pengguna singkat dan jelas, tanpa istilah teknis.
+- Aset merek resmi (seperti logo Firdaus Collection) disimpan di `public/brand/` (dengan berkas sumber asli di `design-assets/logo/`).
+- Watermark merek di latar belakang hanya dipasang lewat komponen `BrandWatermark` pada layout bersama owner dan penjahit (`app/owner/layout.tsx` dan `app/penjahit/layout.tsx`), dikendalikan dari `--watermark-opacity` di `app/globals.css`.
 
 ---
 

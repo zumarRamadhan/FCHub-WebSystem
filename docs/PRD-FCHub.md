@@ -53,6 +53,7 @@ Versi demo hari Senin hanya memuat alur inti: input, approval, rekap upah, dan l
 - Progres proyek dan leaderboard
 
 ### Setelah demo (versi pakai)
+- Bukti penerimaan upah tunai dengan tanda tangan penjahit di tablet owner (serah terima langsung, status diterima_ttd/diterima_diwakilkan/tanpa_tanda_tangan, sidik bukti SHA-256)
 - Cetak slip upah mingguan
 - Export rekap ke Excel atau PDF
 - Koreksi dan jejak perubahan yang lebih lengkap
@@ -121,16 +122,18 @@ Aturan berikut menggantikan fungsi buku owner dan mencegah sengketa upah.
 - Hanya owner yang boleh membuat atau membatalkan pembayaran; penjahit hanya melihat status dan catatan miliknya.
 - Peringatan angka tidak wajar (anomali) pada antrean approval hanya berfungsi sebagai petunjuk visual bagi owner (dihitung di database dari entri disetujui, ambang batas terpusat di `app_settings`), tidak pernah otomatis menolak/mengubah qty atau memengaruhi upah. Penjahit tidak dapat melihat tanda anomali.
 - Hari kerja dihitung dari pola mingguan terpusat di `app_settings` (default Senin-Sabtu) ditambah pengecualian tanggal di `work_calendar`. Input pada hari libur tetap diterima dan dicatat sebagai lembur. Perkiraan selesai proyek dan penentuan penjahit belum input melompati hari libur via fungsi database `is_hari_kerja` & `hitung_hari_kerja`. Setiap proyek memiliki warna dari 8 palet (`p1` s.d. `p8`) yang selalu disertai nama/inisial proyek. Kalender kerja tidak mengubah rumus upah.
+- Bukti penerimaan upah tunai dicatat bersamaan dengan tanda terima melalui tablet owner saat serah terima uang tunai di konveksi hari Sabtu. Tanda tangan dilakukan di tablet owner (bukan lewat HP penjahit). Status penerimaan mencakup `diterima_ttd`, `diterima_diwakilkan` (wajib nama & hubungan), dan `tanpa_tanda_tangan` (wajib alasan minimal 10 karakter). Pembayaran bertanda tangan tidak dapat dibatalkan (koreksi lewat pembayaran tambahan), dan seluruh peristiwa pembayaran dicatat pada tabel audit append-only `wage_payment_events`.
 
 ## Model data
-Model data memiliki empat tabel utama ditambah tabel pendukung konfigurasi dan kalender kerja. Rekap upah, progres proyek, dan leaderboard dihitung dari tabel input, sedangkan pembayaran tunai dicatat di tabel pembayaran.
+Model data memiliki empat tabel utama ditambah tabel pendukung konfigurasi, kalender kerja, dan log audit pembayaran upah. Rekap upah, progres proyek, dan leaderboard dihitung dari tabel input, sedangkan pembayaran tunai dicatat di tabel pembayaran.
 
 | Tabel | Field utama | Catatan |
 | --- | --- | --- |
 | users | id, nama, username, pin_hash, role (owner atau penjahit), aktif | Role menentukan hak akses |
 | projects | id, nama, target_pcs, tarif_per_pcs, reward_aktif, ambang_reward, warna, tanggal_mulai, deadline, status | Satu proyek bisa berjalan bersamaan dengan proyek lain. warna memakai palet p1..p8 |
 | production_entries | id, user_id, project_id, tanggal_kerja, qty, qty_disetujui, tarif_snapshot, status (menunggu, disetujui, ditolak), catatan_owner, disetujui_oleh, disetujui_pada, dibuat_pada | qty adalah angka dari penjahit; qty_disetujui adalah angka akhir setelah koreksi owner |
-| wage_payments | id, user_id, periode_mulai, periode_selesai, total_pcs, jumlah, rincian (jsonb), status (dibayar, dibatalkan), catatan, dibayar_oleh, dibayar_pada, dibatalkan_oleh, dibatalkan_pada, alasan_batal | Catatan pembayaran tunai mingguan dengan snapshot nilai saat dibayar |
+| wage_payments | id, user_id, periode_mulai, periode_selesai, total_pcs, jumlah, rincian (jsonb), status (dibayar, dibatalkan), catatan, dibayar_oleh, dibayar_pada, dibatalkan_oleh, dibatalkan_pada, alasan_batal, nomor_referensi, status_penerimaan, diterima_pada, penerima_jenis, penerima_nama, penerima_hubungan, tanda_tangan_path, tanda_tangan_sha256, bukti_sha256, alasan_tanpa_ttd | Catatan pembayaran tunai mingguan dengan bukti penerimaan dan sidik kriptografi SHA-256 |
+| wage_payment_events | id, user_id, periode_mulai, payment_id, jenis (dibayar, dilengkapi_tanda_tangan, dibatalkan, dipersoalkan), pelaku, catatan, dibuat_pada | Log audit append-only yang menolak update dan delete |
 | app_settings | key (text pk), value (jsonb) | Konfigurasi sistem terpusat (ambang rasio anomali, minimal sampel, target harian, pola hari_kerja) |
 | work_calendar | tanggal (date pk), jenis (libur/kerja), keterangan, dibuat_oleh, dibuat_pada | Kalender kerja dan daftar hari libur konveksi |
 

@@ -4,7 +4,6 @@ import * as React from "react";
 import Link from "next/link";
 import {
   FileSpreadsheet,
-  Banknote,
   Calendar,
   CheckCircle2,
   Printer,
@@ -18,6 +17,9 @@ import {
   Search,
   Layers,
   Users,
+  FileSignature,
+  FileCheck,
+  PenTool,
 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { CardAccent } from "@/components/ui/card-accent";
@@ -34,6 +36,7 @@ import {
 import {
   determineWagePaymentStatus,
   getPaymentStatusBadgeInfo,
+  getWageReceiptBadgeInfo,
   getWeekDateRange,
   shiftWeek,
   getMonthDateRange,
@@ -44,16 +47,19 @@ import {
 import {
   WeeklyWagePaymentStatus,
   WageReportData,
+  WageReceiptStatus,
+  WageRecipientType,
 } from "@/lib/types/database";
 import {
-  markWagePaidAction,
-  markAllWagesPaidAction,
   cancelWagePaymentAction,
   getWageReportAction,
   getWeekRangeFromDbAction,
 } from "./actions";
 import { addDays, getTodayJakarta } from "@/lib/dates";
 import { createClient } from "@/lib/supabase/client";
+import { HandoverModal, HandoverTailorItem } from "@/components/wage/HandoverModal";
+import { ReceiptSlipModal, ReceiptSlipData } from "@/components/wage/ReceiptSlipModal";
+import { CompleteSignatureModal } from "@/components/wage/CompleteSignatureModal";
 
 export interface ProjectWageDetail {
   project_id: string;
@@ -79,6 +85,16 @@ export interface WagePaymentRecordItem {
   dibatalkan_oleh_nama: string | null;
   alasan_batal: string | null;
   rincian: ProjectWageDetail[];
+  nomor_referensi?: string;
+  status_penerimaan?: WageReceiptStatus;
+  diterima_pada?: string | null;
+  penerima_jenis?: WageRecipientType | null;
+  penerima_nama?: string | null;
+  penerima_hubungan?: string | null;
+  tanda_tangan_path?: string | null;
+  tanda_tangan_sha256?: string | null;
+  bukti_sha256?: string | null;
+  alasan_tanpa_ttd?: string | null;
 }
 
 export interface PenjahitWageRekapItem {
@@ -92,6 +108,8 @@ export interface PenjahitWageRekapItem {
   status_pembayaran: WeeklyWagePaymentStatus;
   tanggal_bayar_terakhir: string | null;
   dibayar_oleh_nama: string | null;
+  status_penerimaan_terakhir?: WageReceiptStatus | null;
+  nomor_referensi_terakhir?: string | null;
   project_details: ProjectWageDetail[];
   payments: WagePaymentRecordItem[];
 }
@@ -139,13 +157,23 @@ export function RekapClient({
   const [isLoading, setIsLoading] = React.useState(false);
   const [toastMessage, setToastMessage] = React.useState<string | null>(null);
 
-  // 3. State Interaktif Operasional Mingguan
-  const [payModalItem, setPayModalItem] = React.useState<PenjahitWageRekapItem | null>(null);
-  const [payNote, setPayNote] = React.useState("");
-  const [isSubmittingPay, setIsSubmittingPay] = React.useState(false);
+  // 3. State Interaktif Operasional Mingguan & Serah Terima Upah Tablet
+  const [isHandoverOpen, setIsHandoverOpen] = React.useState(false);
+  const [handoverQueue, setHandoverQueue] = React.useState<HandoverTailorItem[]>([]);
+  const [handoverIndex, setHandoverIndex] = React.useState(0);
 
-  const [isAllPayModalOpen, setIsAllPayModalOpen] = React.useState(false);
-  const [isSubmittingAllPay, setIsSubmittingAllPay] = React.useState(false);
+  const [receiptModalData, setReceiptModalData] = React.useState<ReceiptSlipData | null>(null);
+  const [completeSigPayment, setCompleteSigPayment] = React.useState<{
+    id: string;
+    nama_penjahit: string;
+    nomor_referensi: string;
+    jumlah: number;
+    alasan_tanpa_ttd?: string | null;
+  } | null>(null);
+
+  const [weeklyReceiptFilter, setWeeklyReceiptFilter] = React.useState<
+    "semua" | "belum-dibayar" | "diterima-ttd" | "diterima-diwakilkan" | "tanpa-ttd"
+  >("semua");
 
   const [cancelModalPayment, setCancelModalPayment] = React.useState<WagePaymentRecordItem | null>(null);
   const [cancelReason, setCancelReason] = React.useState("");
@@ -231,6 +259,16 @@ export function RekapClient({
                 dibayar_pada,
                 dibatalkan_pada,
                 alasan_batal,
+                nomor_referensi,
+                status_penerimaan,
+                diterima_pada,
+                penerima_jenis,
+                penerima_nama,
+                penerima_hubungan,
+                tanda_tangan_path,
+                tanda_tangan_sha256,
+                bukti_sha256,
+                alasan_tanpa_ttd,
                 payer:users!dibayar_oleh ( nama ),
                 canceller:users!dibatalkan_oleh ( nama )
               `)
@@ -257,6 +295,16 @@ export function RekapClient({
             dibayar_pada: string;
             dibatalkan_pada: string | null;
             alasan_batal: string | null;
+            nomor_referensi?: string | null;
+            status_penerimaan?: WageReceiptStatus | null;
+            diterima_pada?: string | null;
+            penerima_jenis?: WageRecipientType | null;
+            penerima_nama?: string | null;
+            penerima_hubungan?: string | null;
+            tanda_tangan_path?: string | null;
+            tanda_tangan_sha256?: string | null;
+            bukti_sha256?: string | null;
+            alasan_tanpa_ttd?: string | null;
             rincian?: unknown;
             payer?: { nama?: string } | null;
             canceller?: { nama?: string } | null;
@@ -357,6 +405,8 @@ export function RekapClient({
               status_pembayaran: statusPembayaran,
               tanggal_bayar_terakhir: lastPayment?.dibayar_pada || null,
               dibayar_oleh_nama: lastPayment?.payer?.nama || null,
+              status_penerimaan_terakhir: lastPayment?.status_penerimaan || null,
+              nomor_referensi_terakhir: lastPayment?.nomor_referensi || null,
               project_details: Object.values(t.projectDetailsMap),
               payments: userPayments.map((p) => ({
                 id: p.id,
@@ -370,6 +420,15 @@ export function RekapClient({
                 dibatalkan_oleh_nama: p.canceller?.nama || null,
                 alasan_batal: p.alasan_batal,
                 rincian: Array.isArray(p.rincian) ? (p.rincian as ProjectWageDetail[]) : [],
+                nomor_referensi: p.nomor_referensi || undefined,
+                status_penerimaan: p.status_penerimaan || undefined,
+                diterima_pada: p.diterima_pada || undefined,
+                penerima_jenis: p.penerima_jenis || undefined,
+                penerima_nama: p.penerima_nama || undefined,
+                penerima_hubungan: p.penerima_hubungan || undefined,
+                tanda_tangan_path: p.tanda_tangan_path || undefined,
+                alasan_tanpa_ttd: p.alasan_tanpa_ttd || undefined,
+                bukti_sha256: p.bukti_sha256 || undefined,
               })),
             };
           });
@@ -495,49 +554,118 @@ export function RekapClient({
     loadData(targetMode, range.startDate, range.endDate, selectedProjectId);
   };
 
-  // Eksekusi Konfirmasi Bayar Tunai per Penjahit
-  const handleConfirmPay = async () => {
-    if (!payModalItem) return;
-    setIsSubmittingPay(true);
+  // Handler Buka Layar Serah Terima untuk Satu Penjahit
+  const handleOpenHandoverSingle = (tailor: PenjahitWageRekapItem) => {
+    const item: HandoverTailorItem = {
+      user_id: tailor.user_id,
+      nama_penjahit: tailor.nama_penjahit,
+      username_penjahit: tailor.username_penjahit,
+      week_start: startDate,
+      week_end: endDate,
+      sisa: tailor.sisa,
+      total_pcs_saat_ini: tailor.total_pcs_disetujui,
+      upah_saat_ini: tailor.total_upah,
+      rincian: tailor.project_details.map((pd) => ({
+        nama_proyek: pd.nama_proyek,
+        tarif_snapshot: pd.tarif_snapshot,
+        total_pcs: pd.total_pcs,
+        subtotal: pd.subtotal,
+      })),
+    };
+    setHandoverQueue([item]);
+    setHandoverIndex(0);
+    setIsHandoverOpen(true);
+  };
 
-    const res = await markWagePaidAction({
-      userId: payModalItem.user_id,
-      weekStartDate: startDate,
-      catatan: payNote.trim() || undefined,
-    });
+  // Handler Buka Mode Antrean Serah Terima (Seluruh Penjahit Belum Lunas)
+  const handleStartHandoverQueue = () => {
+    const queue: HandoverTailorItem[] = summary
+      .filter((s) => s.sisa > 0)
+      .map((s) => ({
+        user_id: s.user_id,
+        nama_penjahit: s.nama_penjahit,
+        username_penjahit: s.username_penjahit,
+        week_start: startDate,
+        week_end: endDate,
+        sisa: s.sisa,
+        total_pcs_saat_ini: s.total_pcs_disetujui,
+        upah_saat_ini: s.total_upah,
+        rincian: s.project_details.map((pd) => ({
+          nama_proyek: pd.nama_proyek,
+          tarif_snapshot: pd.tarif_snapshot,
+          total_pcs: pd.total_pcs,
+          subtotal: pd.subtotal,
+        })),
+      }));
 
-    setIsSubmittingPay(false);
-    if (res.success) {
-      showToast(`Upah ${payModalItem.nama_penjahit} berhasil ditandai dibayar!`);
-      setPayModalItem(null);
-      setPayNote("");
-      loadData("minggu", startDate, endDate, selectedProjectId);
+    if (queue.length === 0) {
+      showToast("Seluruh upah penjahit minggu ini sudah lunas!");
+      return;
+    }
+
+    setHandoverQueue(queue);
+    setHandoverIndex(0);
+    setIsHandoverOpen(true);
+  };
+
+  // Callback saat Serah Terima Berhasil
+  const handleHandoverSuccess = (updatedTailorId: string, refNumber?: string) => {
+    showToast(`Serah terima upah berhasil disimpan! (No. Ref: ${refNumber || "UPH"})`);
+    loadData("minggu", startDate, endDate, selectedProjectId);
+  };
+
+  // Navigasi ke Penjahit Berikutnya dalam Antrean Kiosk
+  const handleNavigateNextHandover = () => {
+    if (handoverIndex < handoverQueue.length - 1) {
+      setHandoverIndex((prev) => prev + 1);
     } else {
-      alert(res.error || "Gagal menandai pembayaran.");
+      setIsHandoverOpen(false);
     }
   };
 
-  // Eksekusi Konfirmasi Tandai Semua Dibayar
-  const handleConfirmAllPay = async () => {
-    setIsSubmittingAllPay(true);
-    const pendingItems = summary
-      .filter((item) => item.sisa > 0)
-      .map((item) => ({ userId: item.user_id, sisa: item.sisa }));
-
-    const res = await markAllWagesPaidAction({
-      weekStartDate: startDate,
-      items: pendingItems,
+  // Buka Modal Cetak Slip Tanda Terima Resmi
+  const handleOpenReceiptSlip = (tailor: PenjahitWageRekapItem, payment?: WagePaymentRecordItem) => {
+    const pay = payment || tailor.payments.find((p) => p.status === "dibayar");
+    setReceiptModalData({
+      nomor_referensi: pay?.nomor_referensi || tailor.nomor_referensi_terakhir || "UPH-TERKAIT",
+      nama_penjahit: tailor.nama_penjahit,
+      periode_mulai: startDate,
+      periode_selesai: endDate,
+      total_pcs: pay?.total_pcs || tailor.total_pcs_disetujui,
+      jumlah: pay?.jumlah || tailor.total_dibayar,
+      rincian: pay?.rincian?.length
+        ? pay.rincian
+        : tailor.project_details.map((pd) => ({
+            nama_proyek: pd.nama_proyek,
+            tarif_snapshot: pd.tarif_snapshot,
+            total_pcs: pd.total_pcs,
+            subtotal: pd.subtotal,
+          })),
+      status_penerimaan:
+        pay?.status_penerimaan || tailor.status_penerimaan_terakhir || "tanpa_tanda_tangan",
+      diterima_pada: pay?.diterima_pada || pay?.dibayar_pada || tailor.tanggal_bayar_terakhir,
+      penerima_jenis: pay?.penerima_jenis || "sendiri",
+      penerima_nama: pay?.penerima_nama,
+      penerima_hubungan: pay?.penerima_hubungan,
+      tanda_tangan_path: pay?.tanda_tangan_path,
+      alasan_tanpa_ttd: pay?.alasan_tanpa_ttd,
+      bukti_sha256: pay?.bukti_sha256,
+      dibayar_oleh_nama: pay?.dibayar_oleh_nama || tailor.dibayar_oleh_nama,
     });
+  };
 
-    setIsSubmittingAllPay(false);
-    setIsAllPayModalOpen(false);
-
-    if (res.success) {
-      showToast(`${res.count} pembayaran penjahit berhasil ditandai dibayar!`);
-      loadData("minggu", startDate, endDate, selectedProjectId);
-    } else {
-      alert("Gagal menandai seluruh pembayaran.");
-    }
+  // Buka Modal Lengkapi Tanda Tangan
+  const handleOpenCompleteSignature = (
+    tailor: PenjahitWageRekapItem,
+    payment: WagePaymentRecordItem
+  ) => {
+    setCompleteSigPayment({
+      id: payment.id,
+      nama_penjahit: tailor.nama_penjahit,
+      nomor_referensi: payment.nomor_referensi || "UPH-TERKAIT",
+      jumlah: payment.jumlah,
+      alasan_tanpa_ttd: payment.alasan_tanpa_ttd,
+    });
   };
 
   // Eksekusi Konfirmasi Pembatalan Pembayaran
@@ -598,6 +726,29 @@ export function RekapClient({
   const grandTotalDibayar = summary.reduce((sum, item) => sum + item.total_dibayar, 0);
   const grandTotalSisa = summary.reduce((sum, item) => sum + item.sisa, 0);
   const pendingTailorsCount = summary.filter((item) => item.sisa > 0).length;
+
+  // Filter Penjahit Mingguan Berdasarkan Status Penerimaan / Bayar
+  const filteredSummary = React.useMemo(() => {
+    if (weeklyReceiptFilter === "semua") return summary;
+    return summary.filter((row) => {
+      if (weeklyReceiptFilter === "belum-dibayar") {
+        return row.sisa > 0;
+      }
+      const lastPay = row.payments.find((p) => p.status === "dibayar");
+      const statusPenerimaan =
+        lastPay?.status_penerimaan || row.status_penerimaan_terakhir;
+      if (weeklyReceiptFilter === "diterima-ttd") {
+        return statusPenerimaan === "diterima_ttd";
+      }
+      if (weeklyReceiptFilter === "diterima-diwakilkan") {
+        return statusPenerimaan === "diterima_diwakilkan";
+      }
+      if (weeklyReceiptFilter === "tanpa-ttd") {
+        return statusPenerimaan === "tanpa_tanda_tangan";
+      }
+      return true;
+    });
+  }, [summary, weeklyReceiptFilter]);
 
   // Filter & Urutkan Penjahit Laporan
   const filteredReportTailors = React.useMemo(() => {
@@ -950,31 +1101,62 @@ export function RekapClient({
                 {grandTotalSisa > 0 ? (
                   <Button
                     variant="primary"
-                    onClick={() => setIsAllPayModalOpen(true)}
-                    className="w-full sm:w-auto text-[13px] h-10 shadow-sm"
+                    onClick={handleStartHandoverQueue}
+                    className="w-full sm:w-auto text-[13px] h-11 px-4 shadow-sm font-bold"
                   >
-                    <Banknote className="w-4 h-4 mr-1.5" />
-                    Tandai Semua Dibayar ({pendingTailorsCount})
+                    <FileSignature className="w-4 h-4 mr-1.5" />
+                    Mulai Antrean Serah Terima ({pendingTailorsCount})
                   </Button>
                 ) : (
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-pill bg-forest-900 text-lime-400 text-[12px] font-semibold">
+                  <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-pill bg-forest-900 text-lime-400 text-[12px] font-semibold shadow-sm">
                     <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
-                    Seluruh Upah Lunas
+                    Seluruh Upah Lunas ({summary.length} Selesai)
                   </div>
                 )}
+                <span className="text-[11px] text-forest-900/80 font-medium">
+                  Progres: {summary.length - pendingTailorsCount} dari {summary.length} penjahit selesai
+                </span>
               </div>
             </div>
 
-            {/* Pemberitahuan Penting: Pembayaran Tunai di Luar Sistem */}
+            {/* Pemberitahuan Penting: Serah Terima Bertanda Terima Sah */}
             <div className="mt-4 p-3 bg-forest-900/10 rounded-panel text-forest-900 text-[12px] flex items-start gap-2.5 leading-relaxed">
-              <Banknote className="w-4 h-4 text-forest-900 mt-0.5 shrink-0 stroke-[2.2]" />
+              <FileCheck className="w-4 h-4 text-forest-900 mt-0.5 shrink-0 stroke-[2.2]" />
               <div>
-                <strong>Pencatatan Status Pembayaran Tunai:</strong> Upah dibayarkan secara{" "}
-                <strong>TUNAI</strong> di konveksi tiap hari Sabtu. Sistem FCHub mencatat
-                status bayar (Lunas, Belum dibayar, Kurang/Lebih bayar) untuk mencegah selisih dan catatan ganda.
+                <strong>Serah Terima Bertanda Terima di Tablet:</strong> Upah diserahkan secara{" "}
+                <strong>TUNAI</strong> langsung di konveksi. Penjahit membubuhkan tanda tangan tanda terima di layar tablet owner sebagai bukti sah dan tamper-proof SHA-256.
               </div>
             </div>
           </CardAccent>
+
+          {/* Filter Status Penerimaan Mingguan */}
+          <div className="flex flex-wrap items-center gap-2 text-[12px] print:hidden">
+            <span className="text-muted font-medium text-[11px] uppercase tracking-wider mr-1">
+              Filter Status:
+            </span>
+            {(
+              [
+                { id: "semua", label: "Semua" },
+                { id: "belum-dibayar", label: "Belum Dibayar" },
+                { id: "diterima-ttd", label: "Diterima (TTD)" },
+                { id: "diterima-diwakilkan", label: "Diwakilkan" },
+                { id: "tanpa-ttd", label: "Tanpa Tanda Tangan" },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setWeeklyReceiptFilter(f.id)}
+                className={`px-3 py-1.5 rounded-pill text-[12px] font-semibold transition border ${
+                  weeklyReceiptFilter === f.id
+                    ? "bg-forest-900 text-white border-forest-900 shadow-sm"
+                    : "bg-surface text-muted border-line hover:border-forest-900"
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
 
           {/* Konten Rekap Penjahit Mingguan */}
           {isLoading ? (
@@ -1012,213 +1194,336 @@ export function RekapClient({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-line/60">
-                      {summary.map((row, idx) => {
-                        const badgeInfo = getPaymentStatusBadgeInfo(row.status_pembayaran);
-                        const isExpanded = !!expandedUserIds[row.user_id];
-                        const hasPayments = row.payments.length > 0;
+                      {filteredSummary.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="py-8 text-center text-muted text-[13px]">
+                            Tidak ada data penjahit yang sesuai dengan filter status penerimaan.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredSummary.map((row, idx) => {
+                          const badgeInfo = getPaymentStatusBadgeInfo(row.status_pembayaran);
+                          const isExpanded = !!expandedUserIds[row.user_id];
+                          const hasPayments = row.payments.length > 0;
+                          const activePayment = row.payments.find((p) => p.status === "dibayar");
+                          const receiptStatus =
+                            activePayment?.status_penerimaan || row.status_penerimaan_terakhir;
+                          const receiptBadge = receiptStatus
+                            ? getWageReceiptBadgeInfo(receiptStatus)
+                            : null;
+                          const refNumber =
+                            activePayment?.nomor_referensi || row.nomor_referensi_terakhir;
 
-                        return (
-                          <React.Fragment key={row.user_id}>
-                            <tr className="hover:bg-surface-muted/40 transition-colors">
-                              <td className="py-3 px-3.5 text-center text-muted font-medium">
-                                {idx + 1}
-                              </td>
-                              <td className="py-3 px-3.5 font-semibold text-ink">
-                                <Link
-                                  href={`/owner/penjahit/${row.user_id}`}
-                                  className="hover:text-forest-900 hover:underline block"
-                                >
-                                  {row.nama_penjahit}
-                                </Link>
-                                <span className="text-[11px] text-muted font-mono font-normal">
-                                  @{row.username_penjahit}
-                                </span>
-                              </td>
-                              <td className="py-3 px-3.5 text-right font-semibold text-ink tabular-nums">
-                                {formatNumber(row.total_pcs_disetujui)} pcs
-                              </td>
-                              <td className="py-3 px-3.5 text-right font-semibold text-forest-900 tabular-nums text-[14px]">
-                                {formatRupiah(row.total_upah)}
-                              </td>
-                              <td className="py-3 px-3.5 text-right font-medium text-ink tabular-nums">
-                                {formatRupiah(row.total_dibayar)}
-                                {row.sisa > 0 && row.total_dibayar > 0 && (
-                                  <span className="block text-[11px] text-[#B77407]">
-                                    Sisa {formatRupiah(row.sisa)}
+                          return (
+                            <React.Fragment key={row.user_id}>
+                              <tr className="hover:bg-surface-muted/40 transition-colors">
+                                <td className="py-3 px-3.5 text-center text-muted font-medium">
+                                  {idx + 1}
+                                </td>
+                                <td className="py-3 px-3.5 font-semibold text-ink">
+                                  <Link
+                                    href={`/owner/penjahit/${row.user_id}`}
+                                    className="hover:text-forest-900 hover:underline block"
+                                  >
+                                    {row.nama_penjahit}
+                                  </Link>
+                                  <span className="text-[11px] text-muted font-mono font-normal">
+                                    @{row.username_penjahit}
                                   </span>
-                                )}
-                              </td>
-                              <td className="py-3 px-3.5 text-center">
-                                <span
-                                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-pill text-[11px] font-semibold border ${badgeInfo.bgClass} ${badgeInfo.textClass} ${badgeInfo.borderClass}`}
-                                >
-                                  {badgeInfo.label}
-                                </span>
-                                {row.tanggal_bayar_terakhir && (
-                                  <span className="block text-[10px] text-muted mt-0.5">
-                                    {formatDateId(row.tanggal_bayar_terakhir)}
-                                  </span>
-                                )}
-                              </td>
-                              <td className="py-3 px-3.5 text-right print:hidden">
-                                <div className="flex items-center justify-end gap-1.5">
-                                  {row.sisa > 0 ? (
-                                    <Button
-                                      variant="primary"
-                                      size="sm"
-                                      onClick={() => setPayModalItem(row)}
-                                      className="h-8 px-3 text-[12px]"
-                                    >
-                                      Tandai Dibayar
-                                    </Button>
-                                  ) : (
-                                    <Button
-                                      variant="secondary"
-                                      size="sm"
-                                      disabled
-                                      className="h-8 px-2.5 text-[11px] opacity-60"
-                                    >
-                                      Lunas
-                                    </Button>
+                                </td>
+                                <td className="py-3 px-3.5 text-right font-semibold text-ink tabular-nums">
+                                  {formatNumber(row.total_pcs_disetujui)} pcs
+                                </td>
+                                <td className="py-3 px-3.5 text-right font-semibold text-forest-900 tabular-nums text-[14px]">
+                                  {formatRupiah(row.total_upah)}
+                                </td>
+                                <td className="py-3 px-3.5 text-right font-medium text-ink tabular-nums">
+                                  {formatRupiah(row.total_dibayar)}
+                                  {row.sisa > 0 && row.total_dibayar > 0 && (
+                                    <span className="block text-[11px] text-[#B77407]">
+                                      Sisa {formatRupiah(row.sisa)}
+                                    </span>
                                   )}
-
-                                  {(hasPayments || row.project_details.length > 0) && (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setExpandedUserIds((prev) => ({
-                                          ...prev,
-                                          [row.user_id]: !prev[row.user_id],
-                                        }))
-                                      }
-                                      className="p-1 rounded-md text-muted hover:text-ink hover:bg-surface-muted transition"
-                                      title="Lihat rincian proyek dan riwayat pembayaran"
-                                    >
-                                      {isExpanded ? (
-                                        <ChevronUp className="w-4 h-4" />
-                                      ) : (
-                                        <ChevronDown className="w-4 h-4" />
-                                      )}
-                                    </button>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
-
-                            {/* Baris Expandable Rincian Proyek & Riwayat Transaksi */}
-                            {isExpanded && (
-                              <tr className="bg-surface-muted/60">
-                                <td colSpan={7} className="p-3.5 text-[12px]">
-                                  <div className="space-y-3">
-                                    {/* Rincian Upah per Proyek dengan Formula Standar */}
-                                    {row.project_details.length > 0 && (
-                                      <div className="rounded-panel bg-surface p-3 border border-line">
-                                        <span className="font-semibold text-ink block mb-2">
-                                          Rincian Upah per Proyek ({row.nama_penjahit}):
+                                </td>
+                                <td className="py-3 px-3.5 text-center">
+                                  {row.sisa === 0 && receiptBadge ? (
+                                    <div>
+                                      <span
+                                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-pill text-[11px] font-semibold border ${receiptBadge.bgClass} ${receiptBadge.textClass} ${receiptBadge.borderClass}`}
+                                      >
+                                        {receiptBadge.label}
+                                      </span>
+                                      {refNumber && (
+                                        <span className="block text-[10px] font-mono text-muted mt-0.5">
+                                          {refNumber}
                                         </span>
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                          {row.project_details.map((pd) => {
-                                            const isMulti = (pd.rincian_tarif?.length || 0) > 1;
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <>
+                                      <span
+                                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-pill text-[11px] font-semibold border ${badgeInfo.bgClass} ${badgeInfo.textClass} ${badgeInfo.borderClass}`}
+                                      >
+                                        {badgeInfo.label}
+                                      </span>
+                                      {row.tanggal_bayar_terakhir && (
+                                        <span className="block text-[10px] text-muted mt-0.5">
+                                          {formatDateId(row.tanggal_bayar_terakhir)}
+                                        </span>
+                                      )}
+                                    </>
+                                  )}
+                                </td>
+                                <td className="py-3 px-3.5 text-right print:hidden">
+                                  <div className="flex items-center justify-end gap-1.5">
+                                    {row.sisa > 0 ? (
+                                      <Button
+                                        variant="primary"
+                                        size="sm"
+                                        onClick={() => handleOpenHandoverSingle(row)}
+                                        className="h-8 px-3 text-[12px] bg-forest-900 text-lime-400 hover:bg-forest-800"
+                                      >
+                                        <PenTool className="w-3.5 h-3.5 mr-1" />
+                                        Serahkan Upah
+                                      </Button>
+                                    ) : (
+                                      <>
+                                        <Button
+                                          variant="secondary"
+                                          size="sm"
+                                          onClick={() => handleOpenReceiptSlip(row)}
+                                          className="h-8 px-2.5 text-[11px]"
+                                          title="Cetak Slip Bukti Penerimaan Upah Resmi"
+                                        >
+                                          <Printer className="w-3.5 h-3.5 mr-1" />
+                                          Slip Bukti
+                                        </Button>
+                                        {(() => {
+                                          const unsignedPay = row.payments.find(
+                                            (p) =>
+                                              p.status === "dibayar" &&
+                                              p.status_penerimaan === "tanpa_tanda_tangan"
+                                          );
+                                          if (unsignedPay) {
                                             return (
-                                              <div
-                                                key={pd.project_id}
-                                                className="p-2.5 rounded-panel bg-surface-muted border border-line flex flex-col justify-between"
+                                              <Button
+                                                variant="secondary"
+                                                size="sm"
+                                                onClick={() =>
+                                                  handleOpenCompleteSignature(row, unsignedPay)
+                                                }
+                                                className="h-8 px-2 text-[11px] text-[#B77407] border-[#B77407]/40 hover:bg-[#B77407]/10"
+                                                title="Lengkapi Tanda Tangan Penjahit"
                                               >
-                                                <div className="flex justify-between items-start gap-2">
-                                                  <div>
-                                                    <strong className="text-ink block text-[13px]">
-                                                      {pd.nama_proyek}
-                                                    </strong>
-                                                    {!isMulti ? (
-                                                      <span className="text-muted text-[11px] font-mono">
-                                                        {formatWageCalculation(
-                                                          pd.total_pcs,
-                                                          pd.tarif_snapshot,
-                                                          pd.subtotal
-                                                        )}
-                                                      </span>
-                                                    ) : (
-                                                      <span className="text-[11px] text-forest-900 font-semibold block">
-                                                        {formatMultiTarifSummary(
-                                                          pd.rincian_tarif!.length,
-                                                          pd.tarif_rata_rata ||
-                                                          Math.round(pd.subtotal / pd.total_pcs)
-                                                        )}
-                                                      </span>
-                                                    )}
-                                                  </div>
-                                                  <span className="font-semibold text-forest-900 tabular-nums text-[13px]">
-                                                    {formatRupiah(pd.subtotal)}
-                                                  </span>
-                                                </div>
-                                              </div>
+                                                <PenTool className="w-3 h-3 mr-1" />
+                                                Lengkapi TTD
+                                              </Button>
                                             );
-                                          })}
-                                        </div>
-                                      </div>
+                                          }
+                                          return null;
+                                        })()}
+                                      </>
                                     )}
 
-                                    {/* Riwayat Pembayaran */}
-                                    {hasPayments && (
-                                      <div className="rounded-panel bg-surface p-3 border border-line">
-                                        <span className="font-semibold text-ink block mb-2">
-                                          Riwayat Catatan Pembayaran ({row.nama_penjahit}):
-                                        </span>
-                                        <div className="space-y-2">
-                                          {row.payments.map((p) => {
-                                            const isBatal = p.status === "dibatalkan";
-                                            return (
-                                              <div
-                                                key={p.id}
-                                                className={`p-2.5 rounded-panel border flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${isBatal
-                                                  ? "bg-surface-muted/50 border-line line-through text-muted opacity-75"
-                                                  : "bg-surface border-line/80"
-                                                  }`}
-                                              >
-                                                <div>
-                                                  <div className="flex items-center gap-2">
-                                                    <strong
-                                                      className={isBatal ? "text-muted" : "text-forest-900"}
-                                                    >
-                                                      {formatRupiah(p.jumlah)}
-                                                    </strong>
-                                                    <span
-                                                      className={`text-[10px] px-2 py-0.2 rounded-pill font-bold ${isBatal
-                                                        ? "bg-negative/15 text-negative no-underline"
-                                                        : "bg-lime-100 text-positive"
-                                                        }`}
-                                                    >
-                                                      {isBatal ? "Dibatalkan" : "Aktif"}
-                                                    </span>
-                                                    <span className="text-muted text-[11px]">
-                                                      {formatDateId(p.dibayar_pada)} oleh {p.dibayar_oleh_nama}
-                                                    </span>
-                                                  </div>
-                                                </div>
-
-                                                {!isBatal && (
-                                                  <Button
-                                                    variant="secondary"
-                                                    size="sm"
-                                                    onClick={() => setCancelModalPayment(p)}
-                                                    className="text-negative hover:bg-negative/10 border-negative/20 text-[11px] h-7 px-2 shrink-0 self-start sm:self-auto"
-                                                  >
-                                                    Batalkan
-                                                  </Button>
-                                                )}
-                                              </div>
-                                            );
-                                          })}
-                                        </div>
-                                      </div>
+                                    {(hasPayments || row.project_details.length > 0) && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setExpandedUserIds((prev) => ({
+                                            ...prev,
+                                            [row.user_id]: !prev[row.user_id],
+                                          }))
+                                        }
+                                        className="p-1 rounded-md text-muted hover:text-ink hover:bg-surface-muted transition"
+                                        title="Lihat rincian proyek dan riwayat pembayaran"
+                                      >
+                                        {isExpanded ? (
+                                          <ChevronUp className="w-4 h-4" />
+                                        ) : (
+                                          <ChevronDown className="w-4 h-4" />
+                                        )}
+                                      </button>
                                     )}
                                   </div>
                                 </td>
                               </tr>
-                            )}
-                          </React.Fragment>
-                        );
-                      })}
+
+                              {/* Baris Expandable Rincian Proyek & Riwayat Transaksi */}
+                              {isExpanded && (
+                                <tr className="bg-surface-muted/60">
+                                  <td colSpan={7} className="p-3.5 text-[12px]">
+                                    <div className="space-y-3">
+                                      {/* Rincian Upah per Proyek dengan Formula Standar */}
+                                      {row.project_details.length > 0 && (
+                                        <div className="rounded-panel bg-surface p-3 border border-line">
+                                          <span className="font-semibold text-ink block mb-2">
+                                            Rincian Upah per Proyek ({row.nama_penjahit}):
+                                          </span>
+                                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                            {row.project_details.map((pd) => {
+                                              const isMulti = (pd.rincian_tarif?.length || 0) > 1;
+                                              return (
+                                                <div
+                                                  key={pd.project_id}
+                                                  className="p-2.5 rounded-panel bg-surface-muted border border-line flex flex-col justify-between"
+                                                >
+                                                  <div className="flex justify-between items-start gap-2">
+                                                    <div>
+                                                      <strong className="text-ink block text-[13px]">
+                                                        {pd.nama_proyek}
+                                                      </strong>
+                                                      {!isMulti ? (
+                                                        <span className="text-muted text-[11px] font-mono">
+                                                          {formatWageCalculation(
+                                                            pd.total_pcs,
+                                                            pd.tarif_snapshot,
+                                                            pd.subtotal
+                                                          )}
+                                                        </span>
+                                                      ) : (
+                                                        <span className="text-[11px] text-forest-900 font-semibold block">
+                                                          {formatMultiTarifSummary(
+                                                            pd.rincian_tarif!.length,
+                                                            pd.tarif_rata_rata ||
+                                                            Math.round(pd.subtotal / pd.total_pcs)
+                                                          )}
+                                                        </span>
+                                                      )}
+                                                    </div>
+                                                    <span className="font-semibold text-forest-900 tabular-nums text-[13px]">
+                                                      {formatRupiah(pd.subtotal)}
+                                                    </span>
+                                                  </div>
+                                                </div>
+                                              );
+                                            })}
+                                          </div>
+                                        </div>
+                                      )}
+
+                                      {/* Riwayat Pembayaran */}
+                                      {hasPayments && (
+                                        <div className="rounded-panel bg-surface p-3 border border-line">
+                                          <span className="font-semibold text-ink block mb-2">
+                                            Riwayat Catatan Pembayaran ({row.nama_penjahit}):
+                                          </span>
+                                          <div className="space-y-2">
+                                            {row.payments.map((p) => {
+                                              const isBatal = p.status === "dibatalkan";
+                                              const pReceiptBadge = p.status_penerimaan
+                                                ? getWageReceiptBadgeInfo(p.status_penerimaan)
+                                                : null;
+                                              const isTanpaTtd =
+                                                p.status_penerimaan === "tanpa_tanda_tangan";
+
+                                              return (
+                                                <div
+                                                  key={p.id}
+                                                  className={`p-2.5 rounded-panel border flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                                                    isBatal
+                                                      ? "bg-surface-muted/50 border-line line-through text-muted opacity-75"
+                                                      : "bg-surface border-line/80"
+                                                  }`}
+                                                >
+                                                  <div className="space-y-1">
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                      <strong
+                                                        className={isBatal ? "text-muted" : "text-forest-900"}
+                                                      >
+                                                        {formatRupiah(p.jumlah)}
+                                                      </strong>
+                                                      {p.nomor_referensi && (
+                                                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-muted border border-line text-ink font-semibold">
+                                                          {p.nomor_referensi}
+                                                        </span>
+                                                      )}
+                                                      <span
+                                                        className={`text-[10px] px-2 py-0.5 rounded-pill font-bold ${
+                                                          isBatal
+                                                            ? "bg-negative/15 text-negative no-underline"
+                                                            : "bg-lime-100 text-positive"
+                                                        }`}
+                                                      >
+                                                        {isBatal ? "Dibatalkan" : "Aktif"}
+                                                      </span>
+                                                      {pReceiptBadge && !isBatal && (
+                                                        <span
+                                                          className={`text-[10px] px-2 py-0.5 rounded-pill font-semibold border ${pReceiptBadge.bgClass} ${pReceiptBadge.textClass} ${pReceiptBadge.borderClass}`}
+                                                        >
+                                                          {pReceiptBadge.label}
+                                                        </span>
+                                                      )}
+                                                      <span className="text-muted text-[11px]">
+                                                        {formatDateId(p.dibayar_pada)} oleh {p.dibayar_oleh_nama}
+                                                      </span>
+                                                    </div>
+
+                                                    {/* Keterangan Perwakilan atau Alasan Tanpa TTD */}
+                                                    {p.penerima_jenis === "diwakilkan" && (
+                                                      <div className="text-[11px] text-muted">
+                                                        Diwakilkan oleh: <strong>{p.penerima_nama}</strong> ({p.penerima_hubungan})
+                                                      </div>
+                                                    )}
+                                                    {isTanpaTtd && p.alasan_tanpa_ttd && (
+                                                      <div className="text-[11px] text-[#B77407]">
+                                                        Alasan tanpa TTD: <em>{p.alasan_tanpa_ttd}</em>
+                                                      </div>
+                                                    )}
+                                                  </div>
+
+                                                  <div className="flex items-center gap-1.5 self-start sm:self-auto shrink-0">
+                                                    {!isBatal && (
+                                                      <Button
+                                                        variant="secondary"
+                                                        size="sm"
+                                                        onClick={() => handleOpenReceiptSlip(row, p)}
+                                                        className="text-[11px] h-7 px-2"
+                                                        title="Cetak Bukti Penerimaan Upah"
+                                                      >
+                                                        <Printer className="w-3 h-3 mr-1" />
+                                                        Slip Bukti
+                                                      </Button>
+                                                    )}
+
+                                                    {!isBatal && isTanpaTtd && (
+                                                      <Button
+                                                        variant="secondary"
+                                                        size="sm"
+                                                        onClick={() => handleOpenCompleteSignature(row, p)}
+                                                        className="text-[11px] h-7 px-2 text-[#B77407] border-[#B77407]/40 hover:bg-[#B77407]/10"
+                                                        title="Lengkapi Tanda Tangan Penjahit"
+                                                      >
+                                                        <PenTool className="w-3 h-3 mr-1" />
+                                                        Lengkapi TTD
+                                                      </Button>
+                                                    )}
+
+                                                    {/* Sesuai Aturan 22e: Hanya status tanpa_tanda_tangan yang dapat dibatalkan */}
+                                                    {!isBatal && isTanpaTtd && (
+                                                      <Button
+                                                        variant="secondary"
+                                                        size="sm"
+                                                        onClick={() => setCancelModalPayment(p)}
+                                                        className="text-negative hover:bg-negative/10 border-negative/20 text-[11px] h-7 px-2"
+                                                      >
+                                                        Batalkan
+                                                      </Button>
+                                                    )}
+                                                  </div>
+                                                </div>
+                                              );
+                                            })}
+                                          </div>
+                                        </div>
+                                      )}
+                                    </div>
+                                  </td>
+                                </tr>
+                              )}
+                            </React.Fragment>
+                          );
+                        })
+                      )}
                     </tbody>
                     <tfoot>
                       <tr className="bg-surface-muted/80 border-t-2 border-line font-semibold text-ink text-[14px]">
@@ -1246,148 +1551,329 @@ export function RekapClient({
 
               {/* B. TAMPILAN MOBILE: Daftar Kartu Per Penjahit */}
               <div className="md:hidden space-y-3">
-                {summary.map((row) => {
-                  const badgeInfo = getPaymentStatusBadgeInfo(row.status_pembayaran);
-                  const initials = row.nama_penjahit
-                    .split(" ")
-                    .map((n) => n[0])
-                    .slice(0, 2)
-                    .join("")
-                    .toUpperCase();
-                  const hasPayments = row.payments.length > 0;
-                  const isExpanded = !!expandedUserIds[row.user_id];
+                {filteredSummary.length === 0 ? (
+                  <Card className="p-6 text-center text-muted text-[13px]">
+                    Tidak ada data penjahit yang sesuai dengan filter status penerimaan.
+                  </Card>
+                ) : (
+                  filteredSummary.map((row) => {
+                    const badgeInfo = getPaymentStatusBadgeInfo(row.status_pembayaran);
+                    const initials = row.nama_penjahit
+                      .split(" ")
+                      .map((n) => n[0])
+                      .slice(0, 2)
+                      .join("")
+                      .toUpperCase();
+                    const hasPayments = row.payments.length > 0;
+                    const isExpanded = !!expandedUserIds[row.user_id];
+                    const activePayment = row.payments.find((p) => p.status === "dibayar");
+                    const receiptStatus =
+                      activePayment?.status_penerimaan || row.status_penerimaan_terakhir;
+                    const receiptBadge = receiptStatus
+                      ? getWageReceiptBadgeInfo(receiptStatus)
+                      : null;
+                    const refNumber =
+                      activePayment?.nomor_referensi || row.nomor_referensi_terakhir;
 
-                  return (
-                    <Card key={row.user_id} className="p-4 shadow-card">
-                      <div className="flex items-center justify-between gap-3 mb-2.5">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-9 h-9 rounded-full bg-forest-900 text-lime-400 font-semibold text-[13px] flex items-center justify-center shrink-0">
-                            {initials}
+                    return (
+                      <Card key={row.user_id} className="p-4 shadow-card">
+                        <div className="flex items-center justify-between gap-3 mb-2.5">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-9 h-9 rounded-full bg-forest-900 text-lime-400 font-semibold text-[13px] flex items-center justify-center shrink-0">
+                              {initials}
+                            </div>
+                            <div className="min-w-0">
+                              <Link
+                                href={`/owner/penjahit/${row.user_id}`}
+                                className="text-[15px] font-semibold text-ink truncate leading-tight hover:text-forest-900 hover:underline block"
+                              >
+                                {row.nama_penjahit}
+                              </Link>
+                              <span className="text-[11px] text-muted font-mono">
+                                @{row.username_penjahit}
+                              </span>
+                            </div>
                           </div>
-                          <div className="min-w-0">
-                            <Link
-                              href={`/owner/penjahit/${row.user_id}`}
-                              className="text-[15px] font-semibold text-ink truncate leading-tight hover:text-forest-900 hover:underline block"
+
+                          <div className="text-right shrink-0">
+                            {row.sisa === 0 && receiptBadge ? (
+                              <div>
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-pill text-[11px] font-semibold border ${receiptBadge.bgClass} ${receiptBadge.textClass} ${receiptBadge.borderClass}`}
+                                >
+                                  {receiptBadge.label}
+                                </span>
+                                {refNumber && (
+                                  <span className="block text-[10px] font-mono text-muted mt-0.5">
+                                    {refNumber}
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <span
+                                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-pill text-[11px] font-semibold border ${badgeInfo.bgClass} ${badgeInfo.textClass} ${badgeInfo.borderClass}`}
+                              >
+                                {badgeInfo.label}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="py-2.5 border-y border-line/60 grid grid-cols-2 gap-2 text-[12px]">
+                          <div>
+                            <span className="text-[11px] text-muted block">Hasil Disetujui:</span>
+                            <strong className="text-ink font-semibold tabular-nums text-[13px]">
+                              {formatNumber(row.total_pcs_disetujui)} pcs
+                            </strong>
+                          </div>
+                          <div className="text-right">
+                            <span className="text-[11px] text-muted block">Total Upah:</span>
+                            <strong className="text-forest-900 font-semibold tabular-nums text-[15px]">
+                              {formatRupiah(row.total_upah)}
+                            </strong>
+                          </div>
+                          <div>
+                            <span className="text-[11px] text-muted block">Sudah Dibayar:</span>
+                            <span className="text-ink font-medium tabular-nums">
+                              {formatRupiah(row.total_dibayar)}
+                            </span>
+                          </div>
+                          <div className="text-right">
+                            <span className="text-[11px] text-muted block">Sisa Dibayar:</span>
+                            <span
+                              className={`font-semibold tabular-nums ${row.sisa > 0 ? "text-[#B77407]" : "text-positive"
+                                }`}
                             >
-                              {row.nama_penjahit}
-                            </Link>
-                            <span className="text-[11px] text-muted font-mono">
-                              @{row.username_penjahit}
+                              {formatRupiah(row.sisa)}
                             </span>
                           </div>
                         </div>
 
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-pill text-[11px] font-semibold border ${badgeInfo.bgClass} ${badgeInfo.textClass} ${badgeInfo.borderClass}`}
-                        >
-                          {badgeInfo.label}
-                        </span>
-                      </div>
+                        {/* Aksi Mobile */}
+                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line/40 print:hidden">
+                          {hasPayments || row.project_details.length > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedUserIds((prev) => ({
+                                  ...prev,
+                                  [row.user_id]: !prev[row.user_id],
+                                }))
+                              }
+                              className="text-[12px] font-semibold text-muted hover:text-ink flex items-center gap-1"
+                            >
+                              {isExpanded ? "Tutup Rincian" : "Lihat Rincian & Riwayat"}
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-muted">Belum ada riwayat</span>
+                          )}
 
-                      <div className="py-2.5 border-y border-line/60 grid grid-cols-2 gap-2 text-[12px]">
-                        <div>
-                          <span className="text-[11px] text-muted block">Hasil Disetujui:</span>
-                          <strong className="text-ink font-semibold tabular-nums text-[13px]">
-                            {formatNumber(row.total_pcs_disetujui)} pcs
-                          </strong>
+                          <div className="flex items-center gap-1.5 ml-auto">
+                            {row.sisa > 0 ? (
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                onClick={() => handleOpenHandoverSingle(row)}
+                                className="h-8 px-3 text-[12px] bg-forest-900 text-lime-400 hover:bg-forest-800"
+                              >
+                                <PenTool className="w-3.5 h-3.5 mr-1" />
+                                Serahkan Upah
+                              </Button>
+                            ) : (
+                              <>
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  onClick={() => handleOpenReceiptSlip(row)}
+                                  className="h-8 px-2.5 text-[11px]"
+                                >
+                                  <Printer className="w-3 h-3 mr-1" />
+                                  Slip Bukti
+                                </Button>
+                                {(() => {
+                                  const unsignedPay = row.payments.find(
+                                    (p) =>
+                                      p.status === "dibayar" &&
+                                      p.status_penerimaan === "tanpa_tanda_tangan"
+                                  );
+                                  if (unsignedPay) {
+                                    return (
+                                      <Button
+                                        variant="secondary"
+                                        size="sm"
+                                        onClick={() =>
+                                          handleOpenCompleteSignature(row, unsignedPay)
+                                        }
+                                        className="h-8 px-2 text-[11px] text-[#B77407] border-[#B77407]/40 hover:bg-[#B77407]/10"
+                                      >
+                                        <PenTool className="w-3 h-3 mr-1" />
+                                        TTD
+                                      </Button>
+                                    );
+                                  }
+                                  return null;
+                                })()}
+                              </>
+                            )}
+                          </div>
                         </div>
-                        <div className="text-right">
-                          <span className="text-[11px] text-muted block">Total Upah:</span>
-                          <strong className="text-forest-900 font-semibold tabular-nums text-[15px]">
-                            {formatRupiah(row.total_upah)}
-                          </strong>
-                        </div>
-                        <div>
-                          <span className="text-[11px] text-muted block">Sudah Dibayar:</span>
-                          <span className="text-ink font-medium tabular-nums">
-                            {formatRupiah(row.total_dibayar)}
-                          </span>
-                        </div>
-                        <div className="text-right">
-                          <span className="text-[11px] text-muted block">Sisa Dibayar:</span>
-                          <span
-                            className={`font-semibold tabular-nums ${row.sisa > 0 ? "text-[#B77407]" : "text-positive"
-                              }`}
-                          >
-                            {formatRupiah(row.sisa)}
-                          </span>
-                        </div>
-                      </div>
 
-                      {/* Aksi Mobile */}
-                      <div className="mt-3 flex items-center justify-between gap-2 pt-2 border-t border-line/40 print:hidden">
-                        {hasPayments || row.project_details.length > 0 ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setExpandedUserIds((prev) => ({
-                                ...prev,
-                                [row.user_id]: !prev[row.user_id],
-                              }))
-                            }
-                            className="text-[12px] font-semibold text-muted hover:text-ink flex items-center gap-1"
-                          >
-                            {isExpanded ? "Tutup Rincian" : "Lihat Rincian & Riwayat"}
-                          </button>
-                        ) : (
-                          <span className="text-[11px] text-muted">Belum ada riwayat</span>
-                        )}
-
-                        {row.sisa > 0 ? (
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            onClick={() => setPayModalItem(row)}
-                            className="h-8 px-3 text-[12px]"
-                          >
-                            Tandai Dibayar
-                          </Button>
-                        ) : (
-                          <span className="text-[12px] font-semibold text-positive flex items-center gap-1">
-                            <CheckCircle2 className="w-3.5 h-3.5" /> Lunas
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Rincian Proyek & Riwayat Pembayaran Mobile */}
-                      {isExpanded && (
-                        <div className="mt-3 pt-2.5 border-t border-dashed border-line space-y-3">
-                          {row.project_details.length > 0 && (
-                            <div className="space-y-1.5">
-                              <span className="text-[11px] font-bold text-muted uppercase block">
-                                Rincian Upah per Proyek:
-                              </span>
-                              <div className="space-y-1">
-                                {row.project_details.map((pd) => (
-                                  <div
-                                    key={pd.project_id}
-                                    className="p-2 bg-surface-muted rounded-panel border border-line flex justify-between items-center text-[11px]"
-                                  >
-                                    <div>
-                                      <strong className="block text-ink text-[12px]">
-                                        {pd.nama_proyek}
-                                      </strong>
-                                      <span className="text-muted font-mono">
-                                        {formatWageCalculation(
-                                          pd.total_pcs,
-                                          pd.tarif_snapshot,
-                                          pd.subtotal
-                                        )}
+                        {/* Rincian Proyek & Riwayat Pembayaran Mobile */}
+                        {isExpanded && (
+                          <div className="mt-3 pt-2.5 border-t border-dashed border-line space-y-3">
+                            {row.project_details.length > 0 && (
+                              <div className="space-y-1.5">
+                                <span className="text-[11px] font-bold text-muted uppercase block">
+                                  Rincian Upah per Proyek:
+                                </span>
+                                <div className="space-y-1">
+                                  {row.project_details.map((pd) => (
+                                    <div
+                                      key={pd.project_id}
+                                      className="p-2 bg-surface-muted rounded-panel border border-line flex justify-between items-center text-[11px]"
+                                    >
+                                      <div>
+                                        <strong className="block text-ink text-[12px]">
+                                          {pd.nama_proyek}
+                                        </strong>
+                                        <span className="text-muted font-mono">
+                                          {formatWageCalculation(
+                                            pd.total_pcs,
+                                            pd.tarif_snapshot,
+                                            pd.subtotal
+                                          )}
+                                        </span>
+                                      </div>
+                                      <span className="font-semibold text-forest-900 tabular-nums">
+                                        {formatRupiah(pd.subtotal)}
                                       </span>
                                     </div>
-                                    <span className="font-semibold text-forest-900 tabular-nums">
-                                      {formatRupiah(pd.subtotal)}
-                                    </span>
-                                  </div>
-                                ))}
+                                  ))}
+                                </div>
                               </div>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </Card>
-                  );
-                })}
+                            )}
+
+                            {/* Riwayat Pembayaran Mobile */}
+                            {hasPayments && (
+                              <div className="space-y-1.5 pt-2 border-t border-line/60">
+                                <span className="text-[11px] font-bold text-muted uppercase block">
+                                  Riwayat Catatan Pembayaran:
+                                </span>
+                                <div className="space-y-1.5">
+                                  {row.payments.map((p) => {
+                                    const isBatal = p.status === "dibatalkan";
+                                    const pReceiptBadge = p.status_penerimaan
+                                      ? getWageReceiptBadgeInfo(p.status_penerimaan)
+                                      : null;
+                                    const isTanpaTtd =
+                                      p.status_penerimaan === "tanpa_tanda_tangan";
+
+                                    return (
+                                      <div
+                                        key={p.id}
+                                        className={`p-2.5 rounded-panel border space-y-1.5 text-[11px] ${
+                                          isBatal
+                                            ? "bg-surface-muted/50 border-line text-muted line-through opacity-75"
+                                            : "bg-surface-muted border-line"
+                                        }`}
+                                      >
+                                        <div className="flex justify-between items-center">
+                                          <strong
+                                            className={isBatal ? "text-muted" : "text-forest-900"}
+                                          >
+                                            {formatRupiah(p.jumlah)}
+                                          </strong>
+                                          <div className="flex items-center gap-1">
+                                            {pReceiptBadge && !isBatal && (
+                                              <span
+                                                className={`text-[9.5px] px-2 py-0.5 rounded-pill font-semibold border ${pReceiptBadge.bgClass} ${pReceiptBadge.textClass} ${pReceiptBadge.borderClass}`}
+                                              >
+                                                {pReceiptBadge.label}
+                                              </span>
+                                            )}
+                                            <span
+                                              className={`text-[9.5px] px-1.5 py-0.2 rounded-pill font-bold ${
+                                                isBatal
+                                                  ? "bg-negative/15 text-negative no-underline"
+                                                  : "bg-lime-100 text-positive"
+                                              }`}
+                                            >
+                                              {isBatal ? "Dibatalkan" : "Aktif"}
+                                            </span>
+                                          </div>
+                                        </div>
+
+                                        {p.nomor_referensi && (
+                                          <div className="font-mono text-muted text-[10px]">
+                                            No. Ref: <strong>{p.nomor_referensi}</strong>
+                                          </div>
+                                        )}
+
+                                        {p.penerima_jenis === "diwakilkan" && (
+                                          <div className="text-muted text-[10.5px]">
+                                            Diwakilkan: {p.penerima_nama} ({p.penerima_hubungan})
+                                          </div>
+                                        )}
+
+                                        {isTanpaTtd && p.alasan_tanpa_ttd && (
+                                          <div className="text-[#B77407] text-[10.5px]">
+                                            Alasan tanpa TTD: {p.alasan_tanpa_ttd}
+                                          </div>
+                                        )}
+
+                                        <div className="text-muted text-[10px]">
+                                          {formatDateId(p.dibayar_pada)} oleh {p.dibayar_oleh_nama}
+                                        </div>
+
+                                        {!isBatal && (
+                                          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-line/40">
+                                            <Button
+                                              variant="secondary"
+                                              size="sm"
+                                              onClick={() => handleOpenReceiptSlip(row, p)}
+                                              className="h-6 px-2 text-[10px]"
+                                            >
+                                              <Printer className="w-2.5 h-2.5 mr-1" />
+                                              Slip Bukti
+                                            </Button>
+
+                                            {isTanpaTtd && (
+                                              <Button
+                                                variant="secondary"
+                                                size="sm"
+                                                onClick={() => handleOpenCompleteSignature(row, p)}
+                                                className="h-6 px-2 text-[10px] text-[#B77407] border-[#B77407]/40 hover:bg-[#B77407]/10"
+                                              >
+                                                <PenTool className="w-2.5 h-2.5 mr-1" />
+                                                Lengkapi TTD
+                                              </Button>
+                                            )}
+
+                                            {/* Sesuai Aturan 22e: Hanya status tanpa_tanda_tangan yang dapat dibatalkan */}
+                                            {isTanpaTtd && (
+                                              <Button
+                                                variant="secondary"
+                                                size="sm"
+                                                onClick={() => setCancelModalPayment(p)}
+                                                className="h-6 px-2 text-[10px] text-negative hover:bg-negative/10 border-negative/20"
+                                              >
+                                                Batalkan
+                                              </Button>
+                                            )}
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </Card>
+                    );
+                  })
+                )}
               </div>
             </div>
           )}
@@ -2038,156 +2524,35 @@ export function RekapClient({
       )}
 
       {/* ==============================================================================
-          DIALOG MODAL OPERASIONAL MINGGUAN
+          MODAL SERAH TERIMA UPAH TABLET & TANDA TERIMA RESMI (TAHAP B)
           ============================================================================== */}
-      {/* Dialog 1: Konfirmasi Tandai Dibayar Single */}
-      <Dialog
-        isOpen={!!payModalItem}
-        onClose={() => setPayModalItem(null)}
-        title="Konfirmasi Pembayaran Tunai"
-        subtitle="Pastikan uang tunai sebesar sisa upah telah diserahkan langsung kepada penjahit."
-      >
-        {payModalItem && (
-          <div className="space-y-3.5 py-1 text-[13px]">
-            <div className="p-3 bg-surface-muted rounded-panel border border-line space-y-1.5">
-              <div className="flex justify-between">
-                <span className="text-muted">Nama Penjahit:</span>
-                <strong className="text-ink">{payModalItem.nama_penjahit}</strong>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted">Periode Minggu:</span>
-                <span>
-                  {formatDateId(startDate)} - {formatDateId(endDate)}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted">Total Disetujui:</span>
-                <span className="font-semibold">{formatNumber(payModalItem.total_pcs_disetujui)} pcs</span>
-              </div>
-            </div>
+      {/* 1. Modal Layar Penuh Serah Terima Upah Tablet Owner (Kiosk) */}
+      <HandoverModal
+        isOpen={isHandoverOpen}
+        tailorQueue={handoverQueue}
+        currentIndex={handoverIndex}
+        onClose={() => setIsHandoverOpen(false)}
+        onSuccess={handleHandoverSuccess}
+        onNavigateNext={handleNavigateNextHandover}
+      />
 
-            {/* Rincian per Proyek */}
-            {payModalItem.project_details.length > 0 && (
-              <div className="border border-line rounded-panel p-3 space-y-2">
-                <span className="text-[11px] font-bold uppercase text-muted block">
-                  Rincian per Proyek:
-                </span>
-                <div className="divide-y divide-line/60">
-                  {payModalItem.project_details.map((pd) => (
-                    <div key={pd.project_id} className="py-1.5 flex justify-between text-[12px]">
-                      <div>
-                        <strong className="block text-ink">{pd.nama_proyek}</strong>
-                        <span className="text-muted text-[11px] font-mono">
-                          {formatWageCalculation(pd.total_pcs, pd.tarif_snapshot, pd.subtotal)}
-                        </span>
-                      </div>
-                      <span className="font-semibold text-forest-900 tabular-nums">
-                        {formatRupiah(pd.subtotal)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+      {/* 2. Modal Cetak Bukti Tanda Terima Resmi A5 / A4 / PDF */}
+      <ReceiptSlipModal
+        isOpen={!!receiptModalData}
+        data={receiptModalData}
+        onClose={() => setReceiptModalData(null)}
+      />
 
-            {/* Nominal Pembayaran */}
-            <div className="p-3.5 bg-lime-100/60 rounded-panel border border-lime-300/80 flex items-center justify-between">
-              <div>
-                <span className="text-[11px] font-semibold text-positive uppercase block">
-                  Jumlah Dibayar Tunai (Sisa):
-                </span>
-                <div className="text-[22px] font-bold text-forest-900 tabular-nums">
-                  {formatRupiah(payModalItem.sisa)}
-                </div>
-              </div>
-              <span className="text-[11px] font-semibold text-positive bg-white px-2 py-0.5 rounded-pill border border-positive/30">
-                Bayar Sisa
-              </span>
-            </div>
-
-            {/* Catatan Opsional */}
-            <div>
-              <label className="block text-[12px] font-semibold text-muted uppercase tracking-wider mb-1">
-                Catatan Pembayaran (Opsional):
-              </label>
-              <input
-                type="text"
-                placeholder="Contoh: Diserahkan tunai di kantor"
-                value={payNote}
-                onChange={(e) => setPayNote(e.target.value)}
-                className="w-full px-3 py-2 rounded-panel border border-line bg-surface-muted text-ink text-[13px] focus:outline-none focus:border-forest-900"
-              />
-            </div>
-
-            <div className="pt-3 flex items-center justify-end gap-2 border-t border-line/60 mt-4">
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => setPayModalItem(null)}
-                disabled={isSubmittingPay}
-              >
-                Batal
-              </Button>
-              <Button
-                type="button"
-                variant="primary"
-                onClick={handleConfirmPay}
-                disabled={isSubmittingPay}
-              >
-                {isSubmittingPay ? "Menyimpan..." : "Konfirmasi Bayar Tunai"}
-              </Button>
-            </div>
-          </div>
-        )}
-      </Dialog>
-
-      {/* Dialog 2: Konfirmasi Tandai Semua Dibayar */}
-      <Dialog
-        isOpen={isAllPayModalOpen}
-        onClose={() => setIsAllPayModalOpen(false)}
-        title="Tandai Semua Upah Dibayar?"
-        subtitle="Tindakan ini akan menandai pembayaran tunai untuk seluruh penjahit yang masih memiliki sisa upah pada periode minggu ini."
-      >
-        <div className="space-y-3 py-2 text-[13px]">
-          <div className="p-3 bg-surface-muted rounded-panel border border-line space-y-1.5">
-            <div className="flex justify-between">
-              <span className="text-muted">Jumlah Penjahit:</span>
-              <strong className="text-ink">{pendingTailorsCount} penjahit</strong>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-muted">Total Dana Tunai:</span>
-              <strong className="text-forest-900 text-[15px] tabular-nums">
-                {formatRupiah(grandTotalSisa)}
-              </strong>
-            </div>
-          </div>
-
-          <p className="text-[12px] text-muted leading-relaxed">
-            Pastikan Anda telah menyiapkan dan menyerahkan uang tunai sebesar{" "}
-            <strong>{formatRupiah(grandTotalSisa)}</strong> kepada {pendingTailorsCount} penjahit
-            terkait.
-          </p>
-
-          <div className="pt-3 flex items-center justify-end gap-2 border-t border-line/60 mt-4">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => setIsAllPayModalOpen(false)}
-              disabled={isSubmittingAllPay}
-            >
-              Batal
-            </Button>
-            <Button
-              type="button"
-              variant="primary"
-              onClick={handleConfirmAllPay}
-              disabled={isSubmittingAllPay}
-            >
-              {isSubmittingAllPay ? "Menyimpan..." : "Ya, Tandai Semua Dibayar"}
-            </Button>
-          </div>
-        </div>
-      </Dialog>
+      {/* 3. Modal Khusus Lengkapi Tanda Tangan */}
+      <CompleteSignatureModal
+        isOpen={!!completeSigPayment}
+        payment={completeSigPayment}
+        onClose={() => setCompleteSigPayment(null)}
+        onSuccess={() => {
+          showToast("Tanda tangan tanda terima berhasil dilengkapi!");
+          loadData("minggu", startDate, endDate, selectedProjectId);
+        }}
+      />
 
       {/* Dialog 3: Batalkan Pembayaran */}
       <Dialog

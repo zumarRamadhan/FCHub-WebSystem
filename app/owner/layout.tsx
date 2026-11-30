@@ -17,6 +17,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { Dialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { BrandWatermark } from "@/components/brand/BrandWatermark";
 
 interface OwnerLayoutProps {
   children: React.ReactNode;
@@ -89,7 +90,10 @@ export default function OwnerLayout({ children }: OwnerLayoutProps) {
   };
 
   return (
-    <div className="min-h-screen bg-bg text-ink flex flex-col justify-between">
+    <div className="min-h-screen bg-bg text-ink flex flex-col justify-between relative">
+      {/* Watermark Logo Firdaus Collection (z-0, tidak dicetak) */}
+      <BrandWatermark />
+
       {/* Header Desktop & Mobile */}
       <header className="sticky top-0 z-30 bg-bg/90 backdrop-blur-md border-b border-line/60 px-4 sm:px-6 lg:px-8 py-3 w-full">
         <div className="max-w-[1200px] mx-auto flex items-center justify-between gap-4">
@@ -167,7 +171,7 @@ export default function OwnerLayout({ children }: OwnerLayoutProps) {
       </header>
 
       {/* Konten Halaman */}
-      <main className="flex-1 max-w-[1200px] w-full mx-auto p-4 sm:p-6 lg:p-8 pb-24 md:pb-8">
+      <main className="relative z-[1] flex-1 max-w-[1200px] w-full mx-auto p-4 sm:p-6 lg:p-8 pb-24 md:pb-8">
         {children}
       </main>
 

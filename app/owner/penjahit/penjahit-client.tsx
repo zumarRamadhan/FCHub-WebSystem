@@ -244,7 +244,7 @@ export function PenjahitClient({ initialPenjahits }: PenjahitClientProps) {
                 key={penjahit.id}
                 onClick={() => router.push(`/owner/penjahit/${penjahit.id}`)}
                 className={`p-4 sm:p-5 flex flex-col justify-between transition-all cursor-pointer hover:border-forest-900/40 hover:shadow-md group ${
-                  !penjahit.aktif ? "opacity-75 bg-surface/70" : ""
+                  !penjahit.aktif ? "opacity-90 bg-surface-muted" : ""
                 }`}
               >
                 <div>

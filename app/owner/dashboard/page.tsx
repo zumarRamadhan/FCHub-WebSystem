@@ -38,6 +38,8 @@ import { getProjectColor, getProjectInitials } from "@/lib/project-colors";
 import { DailyProductionChart, DailyProductionItem } from "@/components/dashboard/daily-production-chart";
 import { BelumInputCard, TailorItem } from "@/components/dashboard/belum-input-card";
 import { ProjectSelect } from "@/components/project-select";
+import { HeroBanner } from "@/components/brand/HeroBanner";
+import { getGreetingByTime } from "@/lib/greeting";
 
 interface ProjectProgressRow {
   project_id: string;
@@ -144,11 +146,31 @@ function renderDeadlineBadge(estimate?: ProjectCompletionEstimate) {
 export default async function OwnerDashboardPage({
   searchParams,
 }: {
-  searchParams?: { project?: string };
+  searchParams?: { project?: string; sapaan?: string };
 }) {
   const supabase = createClient();
   const { startDate, endDate } = getWeekDateRange();
   const selectedProjectParam = searchParams?.project || "all";
+
+  // Ambil nama owner dari sesi akun saat ini (cadangan "Owner")
+  let ownerName = "Owner";
+  const {
+    data: { user: authUser },
+  } = await supabase.auth.getUser();
+  if (authUser) {
+    const { data: ownerProfile } = await supabase
+      .from("users")
+      .select("nama")
+      .eq("id", authUser.id)
+      .single();
+    if (ownerProfile?.nama) {
+      ownerName = ownerProfile.nama;
+    }
+  }
+  const greeting = getGreetingByTime({
+    name: ownerName,
+    override: searchParams?.sapaan,
+  });
 
   // 1. Ambil seluruh data progres proyek dari view v_project_progress
   const { data: rawProjects } = await supabase
@@ -474,6 +496,16 @@ export default async function OwnerDashboardPage({
   return (
     <div className="space-y-6">
       {/* ==============================================================================
+          BANNER SAPAAN BERMEREK (FIRDAUS COLLECTION)
+          ============================================================================== */}
+      <HeroBanner
+        judul={greeting.title}
+        subjudul={greeting.subtitle}
+        logo="/brand/logo-fc.png"
+        ornamen
+      />
+
+      {/* ==============================================================================
           0. CHIP PEMILIH PROYEK HORIZONTAL
           ============================================================================== */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-1 border-b border-line/60">
@@ -611,7 +643,7 @@ export default async function OwnerDashboardPage({
                     Menunggu Approval
                   </span>
                   <span className="text-[11px] font-bold px-2 py-0.5 rounded-pill bg-forest-900 text-lime-400">
-                    Pagi Hari
+                    {greeting.periodLabel}
                   </span>
                 </div>
                 <strong className="text-[26px] sm:text-[28px] font-bold text-forest-900 leading-tight tabular-nums block">
@@ -1093,7 +1125,7 @@ export default async function OwnerDashboardPage({
                       <Clock className="w-3.5 h-3.5" /> Antrean Proyek Ini
                     </span>
                     <span className="text-[12px] font-semibold text-forest-900/80 bg-forest-900/10 px-2.5 py-0.5 rounded-pill">
-                      Pagi Hari
+                      {greeting.periodLabel}
                     </span>
                   </div>
 
@@ -1456,7 +1488,7 @@ export default async function OwnerDashboardPage({
                 return (
                   <Card
                     key={p.project_id}
-                    className="p-5 flex flex-col justify-between shadow-card bg-surface/90"
+                    className="p-5 flex flex-col justify-between shadow-card bg-surface"
                   >
                     <div>
                       <div className="flex items-start justify-between gap-2 mb-2">

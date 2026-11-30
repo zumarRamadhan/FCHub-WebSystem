@@ -46,6 +46,7 @@ export interface BerandaProps {
   paymentInfo?: {
     isPaid: boolean;
     paidAt?: string;
+    refNumber?: string;
   };
   rewardProgressList?: TailorRewardProgress[];
   recentEntries: Array<{
@@ -123,11 +124,16 @@ export function BerandaClient({
                 </span>
               )}
 
-              {/* Badge Status Pembayaran Tunai (Tahap 13) */}
+              {/* Badge Status Pembayaran Tunai (Tanda Terima Sah) */}
               {paymentInfo?.isPaid ? (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-pill bg-positive/10 text-positive text-[12px] font-semibold border border-positive/20">
                   <CheckCircle2 className="w-3.5 h-3.5 stroke-[2.5]" />
-                  Upah minggu ini: Sudah dibayar ({paymentInfo.paidAt ? formatDateId(paymentInfo.paidAt) : "Sabtu"})
+                  Upah minggu ini: Sudah diterima ({paymentInfo.paidAt ? formatDateId(paymentInfo.paidAt) : "Sabtu"})
+                  {paymentInfo.refNumber && (
+                    <span className="font-mono text-[10.5px] opacity-90 ml-0.5 font-semibold">
+                      · {paymentInfo.refNumber}
+                    </span>
+                  )}
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-pill bg-warning/10 text-warning text-[12px] font-semibold border border-warning/20">

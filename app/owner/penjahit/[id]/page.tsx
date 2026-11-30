@@ -3,7 +3,12 @@ import { createClient } from "@/lib/supabase/server";
 import { PenjahitDetailClient, TailorDetailData } from "./detail-client";
 import { getWeekDateRange, calculateEntryWage, determineWagePaymentStatus } from "@/lib/wage";
 import { addDays } from "@/lib/dates";
-import { WeeklyWagePaymentStatus, WagePaymentProjectDetail } from "@/lib/types/database";
+import {
+  WeeklyWagePaymentStatus,
+  WagePaymentProjectDetail,
+  WageReceiptStatus,
+  WageRecipientType,
+} from "@/lib/types/database";
 
 interface PageProps {
   params: { id: string };
@@ -291,6 +296,15 @@ export default async function PenjahitDetailPage({ params }: PageProps) {
       dibayar_pada,
       dibatalkan_pada,
       alasan_batal,
+      nomor_referensi,
+      status_penerimaan,
+      diterima_pada,
+      penerima_jenis,
+      penerima_nama,
+      penerima_hubungan,
+      tanda_tangan_path,
+      alasan_tanpa_ttd,
+      bukti_sha256,
       payer:dibayar_oleh (nama),
       canceler:dibatalkan_oleh (nama)
     `)
@@ -309,6 +323,15 @@ export default async function PenjahitDetailPage({ params }: PageProps) {
     dibayar_pada: string;
     dibatalkan_pada: string | null;
     alasan_batal: string | null;
+    nomor_referensi: string | null;
+    status_penerimaan: WageReceiptStatus | null;
+    diterima_pada: string | null;
+    penerima_jenis: WageRecipientType | null;
+    penerima_nama: string | null;
+    penerima_hubungan: string | null;
+    tanda_tangan_path: string | null;
+    alasan_tanpa_ttd: string | null;
+    bukti_sha256: string | null;
     payer: { nama: string } | null;
     canceler: { nama: string } | null;
   }
@@ -325,6 +348,15 @@ export default async function PenjahitDetailPage({ params }: PageProps) {
     dibayar_pada: p.dibayar_pada,
     dibatalkan_pada: p.dibatalkan_pada,
     alasan_batal: p.alasan_batal,
+    nomor_referensi: p.nomor_referensi || null,
+    status_penerimaan: p.status_penerimaan || null,
+    diterima_pada: p.diterima_pada || null,
+    penerima_jenis: p.penerima_jenis || null,
+    penerima_nama: p.penerima_nama || null,
+    penerima_hubungan: p.penerima_hubungan || null,
+    tanda_tangan_path: p.tanda_tangan_path || null,
+    alasan_tanpa_ttd: p.alasan_tanpa_ttd || null,
+    bukti_sha256: p.bukti_sha256 || null,
     dibayar_oleh_nama: p.payer?.nama || "Owner",
     dibatalkan_oleh_nama: p.canceler?.nama || null,
   }));

@@ -78,11 +78,11 @@ export default async function PenjahitRiwayatPage() {
   });
 
   // Query payment status minggu berjalan
-  let paymentInfo: { isPaid: boolean; paidAt?: string } = { isPaid: false };
+  let paymentInfo: { isPaid: boolean; paidAt?: string; refNumber?: string } = { isPaid: false };
   try {
     const { data: payments } = await supabase
       .from("wage_payments")
-      .select("id, status, dibayar_pada")
+      .select("id, status, dibayar_pada, nomor_referensi")
       .eq("user_id", user.id)
       .eq("periode_mulai", startDate)
       .eq("status", "dibayar")
@@ -93,6 +93,7 @@ export default async function PenjahitRiwayatPage() {
       paymentInfo = {
         isPaid: true,
         paidAt: payments[0].dibayar_pada,
+        refNumber: payments[0].nomor_referensi || undefined,
       };
     }
   } catch {
@@ -107,6 +108,7 @@ export default async function PenjahitRiwayatPage() {
         upah: upahMingguIni,
         isPaid: paymentInfo.isPaid,
         paidAt: paymentInfo.paidAt,
+        refNumber: paymentInfo.refNumber,
         startDate,
         endDate,
       }}

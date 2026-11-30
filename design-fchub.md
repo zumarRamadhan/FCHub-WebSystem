@@ -327,3 +327,99 @@ Seluruh pemetaan pose dikelola di **SATU tempat** di `lib/mascot.ts`. Untuk mena
 - `TODO(owner)`: Konfirmasi apakah target harian konveksi seragam 100 pcs untuk semua penjahit atau berbeda per proyek/tahap kerja.
 - `TODO(owner)`: Konfirmasi apakah penggunaan pose `belumCapai` pada sapaan sore/malam hari dirasa memotivasi atau justru membebani penjahit (dapat dinonaktifkan kapan saja dengan `PAKAI_POSE_BELUM_CAPAI = false` di `lib/config.ts`).
 
+---
+
+## 12. Antarmuka Serah Terima Upah Tunai & Tanda Tangan Tablet Owner
+
+Upah dibayarkan tunai setiap hari Sabtu saat penjahit bertemu tatap muka dengan owner di konveksi. Sistem FCHub tidak memproses transaksi transfer atau perbankan, melainkan menyediakan mekanisme pencatatan tanda terima tunai resmi bertanda tangan digital di tablet owner yang aman, sah, dan tamper-proof.
+
+### 12.1 Layar Penuh Serah Terima (Kiosk Mode di Tablet)
+- **Komponen**: `components/wage/HandoverModal.tsx`
+- **Konsep Tampilan**: Kiosk layar penuh berlatar gelap elegan (`bg-[#0B150F]`) yang terisolasi total, minim distraksi, dan **tidak menampilkan data penjahit lain**.
+- **Elemen Antarmuka**:
+  - Nama dan username penjahit yang sedang berhadapan.
+  - Kartu rincian proyek (`pcs × tarif = subtotal`) dengan warna palet proyek FCHub.
+  - **Angka Total Besar** (`text-[34px]` s.d. `text-[42px]` hijau lime `#B6F36A`) sebagai fokus utama verifikasi kedua belah pihak.
+  - **Teks Pernyataan Sah**: *"Saya menyatakan telah menerima uang tunai sebesar Rp{total} untuk hasil kerja periode {mulai} s.d. {selesai}."*
+  - **Pilihan Penerima**: Toggle "Penjahit Sendiri" vs "Diwakilkan" (jika diwakilkan, wajib mengisi nama lengkap penerima dan hubungan keluarga).
+  - **SignaturePad**: Kanvas tanda tangan responsif dengan tombol ulangi.
+  - **Tombol Utama**: "Simpan Tanda Terima" (hanya aktif setelah goresan tanda tangan valid).
+  - **Aksi Sekunder Hati-hati**:
+    - *"Penjahit keberatan dengan jumlah"*: Membuka dialog pencatatan perselisihan (`record_wage_dispute`) ke tabel audit tanpa mencatat uang keluar.
+    - *"Bayar tanpa tanda tangan"*: Membuka dialog alasan darurat wajib minimal 10 karakter (`pay_wage_without_signature`).
+- **Mode Antrean Berkelanjutan**:
+  - Tombol *"Mulai Antrean Serah Terima"* memuat seluruh penjahit yang belum lunas minggu ini.
+  - Indikator progres: *"Penjahit X dari Y dalam antrean"*.
+  - Layar perantara *"Terima Kasih"* setelah sukses simpan sebelum melangkah ke orang berikutnya.
+  - **Proteksi Keluar Kiosk dengan PIN Owner**: Tombol keluar antrean meminta 6-digit PIN owner (verifikasi Server Action mandiri tanpa mengganggu sesi browser, dibatasi 5 percobaan per 15 menit).
+
+### 12.2 Kanvas Tanda Tangan (`SignaturePad`)
+- **Komponen**: `components/wage/SignaturePad.tsx`
+- **Spesifikasi Teknis**:
+  - Berbasis Pointer Events murni (`pointerdown`, `pointermove`, `pointerup`, `pointercancel`) tanpa dependensi library eksternal.
+  - `touch-action: none` untuk mencegah gesture scroll browser saat jari atau stylus menggores kanvas.
+  - Skala rendering otomatis mengikuti `window.devicePixelRatio` layar tablet (Retina / High-DPI).
+  - Garis goresan mulus memakai kurva Bézier kuadratik (`quadraticCurveTo`) dan memperhitungkan sensitivitas tekanan stylus (`pointerEvent.pressure`).
+  - **Pemotongan Otomatis (Auto-Crop Bounding Box)**: Kanvas memotong ruang kosong di sekitar tanda tangan dengan bantalan 12 px, skala maksimal lebar 600 px, dan ukuran target $\le 60$ KB PNG transparan.
+  - **Validasi Anti-Coretan Asal**: Menghitung panjang kumulatif goresan ($\ge 100$ px) dan dimensi coretan ($\ge 40 \times 20$ px) agar klik titik tidak sengaja ditolak sistem.
+
+### 12.3 Slip Bukti Penerimaan Upah Resmi (Cetak A5/A4 & PDF)
+- **Komponen**: `components/wage/ReceiptSlipModal.tsx`
+- **Spesifikasi Dokumen**:
+  - Standar cetak konveksi Firdaus Collection: ukuran A5 landscape / A4 dengan tata letak resi resmi.
+  - Menampilkan: Nomor Referensi unik sistem (`UPH-YYYY-XXXXX`), nama penjahit, rentang tanggal kerja, tabel rincian proyek, total nominal rupiah, nama petugas pencatat (owner), dan stempel digital.
+  - **Tanda Tangan Gambar**: Dimuat melalui signed URL privat berumur pendek (60 detik) khusus untuk owner yang terautentikasi.
+  - **Sidik SHA-256 Tamper-Proof**: Menampilkan 8 karakter pertama sidik bukti transaksi (`bukti_sha256`) sebagai kode verifikasi integritas data.
+  - **Kasus Tanpa Tanda Tangan**: Tanda tangan digantikan oleh cap peringatan tegas bergaris tebal: *"DIBAYAR TANPA TANDA TANGAN — Alasan: {alasan}"*.
+
+### 12.4 Larangan Jalur Pembayaran Massal
+Sesuai Aturan Bisnis #22h, seluruh tombol dan rute "Tandai semua dibayar" dinonaktifkan permanen dari FCHub. Setiap pencatatan upah tunai wajib melalui proses serah terima perorangan di hadapan owner demi integritas audit dan keabsahan tanda terima.
+
+---
+
+## 13. Banner Sapaan dan Ornamen
+
+> **Pengecualian Terbatas Prinsip "Tanpa Dekorasi"**: Ornamen tema jahit (`components/brand/SewingOrnaments.tsx`) dan aset logo resmi di `public/brand/` merupakan pengecualian terbatas atas aturan "tenang dan bersih tanpa dekorasi", selama **hanya** memakai token warna yang sudah ada (`--lime-500`, `--forest-900`, lime lebih terang, dan putih transparan) tanpa menambah warna baru.
+
+### 13.1 Komposisi Banner (`components/brand/HeroBanner.tsx`)
+- **Kontainer**: `<section aria-label="Sapaan">` berlatar `--lime-500` (`#B6F36A`), radius `24px`, padding `24–32px` (`20px` di HP), tinggi minimal `160px` di tablet/desktop dan fleksibel di HP.
+- **Sisi Kiri (Teks)**:
+  - Judul tebal (`28–32px` desktop, `22–24px` HP) berwarna `forest-900` (`#12331C`) dengan kontras $\ge 4,5:1$. Nama owner yang panjang dipotong dengan ellipsis (`truncate`) agar tidak terpotong di lebar `360px`.
+  - Subjudul deterministik (`16–18px` desktop, `14px` HP) berdasarkan jam `Asia/Jakarta` dari `lib/greeting.ts` (*pagi/siang*, *sore*, *malam*).
+  - Level heading memakai `<h2>` agar tidak terjadi duplikasi `<h1>` di halaman dashboard.
+- **Sisi Kanan (Logo)**:
+  - Menampilkan `public/brand/logo-fc.png` (berlatar transparan) memakai `next/image` dengan `width` & `height` tetap dan `priority` (di atas lipatan), tinggi `110–140px` di tablet/desktop dan `76px` di HP, vertikal di tengah, tetap statis.
+
+### 13.2 Aturan Zona Bebas Ornamen & Batas Opacity
+- **Zona Bebas Teks**: Sekitar **55% bagian kiri** kartu dibiarkan bebas dari elemen ornamen jelas agar teks sapaan selalu bersih dan mudah dibaca; seluruh ornamen berada pada `z-0` dengan `aria-hidden="true"` dan `pointer-events: none`.
+- **Tekstur Anyaman Kain**: Pola `repeating-linear-gradient` silang 45°/-45° hijau tua dengan opacity sangat tipis (`4–6%`).
+- **Lingkaran Lembut**: Maksimal 2 lingkaran besar (kiri bawah putih opacity ~16%, kanan atas lime terang opacity ~35%) yang sebagian terpotong tepi kartu (`overflow-hidden`), ditambah aura radial tipis di belakang logo.
+- **Elemen Jahit SVG Inline (`< 8 KB`)**:
+  - Benang melengkung putus-putus (`stroke-dasharray: 6 10`, hijau tua opacity `20–25%`) menuju jarum kecil di kanan.
+  - 3–4 kancing kecil (opacity `10–14%`) di sepanjang garis dan 2–3 tas kecil bergaya garis (*outline*, opacity `10–14%`) di bagian atas-tengah.
+  - 3 kilau 4-sudut putih di sekitar logo.
+- **Responsivitas HP**: Di layar sempit (`< 640px`), ornamen disederhanakan menjadi benang, 1 tas kecil, dan 1 lingkaran lembut agar tetap bersih dan bebas gulir horizontal.
+
+### 13.3 Animasi Banner
+- Hanya menggunakan properti `transform` dan `opacity`:
+  - Emoji tangan melambai (`👋`): melambai 1 kali saat dimuat (`0.9s`).
+  - Kilau di sekitar logo: berkelip pelan (`opacity` 0,4 ke 1, `3s`, jeda bergantian).
+  - Jarum jahit: bergeser sangat halus ($\pm 4\text{ px}$, `6s`, berulang).
+  - Logo tidak dianimasikan (statis).
+- Menghormati `prefers-reduced-motion: reduce` dan kelas `.mascot-no-motion` (seluruh animasi dinonaktifkan).
+
+---
+
+## 14. Watermark Merek
+
+> **Pengecualian Terbatas Prinsip "Tanpa Dekorasi"**: Watermark logo Firdaus Collection (`components/brand/BrandWatermark.tsx`) di latar belakang halaman owner dan penjahit merupakan pengecualian terbatas untuk identitas merek konveksi, dengan syarat tidak mengganggu keterbacaan konten utama.
+
+- **Komponen & Penempatan**: Server Component `BrandWatermark` dipasang hanya melalui layout bersama [`app/owner/layout.tsx`](file:///e:/Kuliah/Semester%205/FCHUB-System/app/owner/layout.tsx) dan [`app/penjahit/layout.tsx`](file:///e:/Kuliah/Semester%205/FCHUB-System/app/penjahit/layout.tsx). **Tidak** dipasang di halaman login (`/login`).
+- **Komposisi & Posisi**: Satu elemen statis `position: fixed; inset: 0; z-index: 0; pointer-events: none; aria-hidden="true"` tanpa animasi, filter, blur, atau mask agar ringan di HP murah. Logo `/brand/logo-fc.png` (warna asli dipertahankan, transparan, $\le 80\text{ KB}$) ditempatkan di **tengah layar** (`--watermark-position: center`), tetap diam saat halaman digulir dan tidak terpotong tepi layar, dengan ukuran `--watermark-size: clamp(160px, 55vw, 240px)` di HP dan `clamp(200px, 26vw, 340px)` di tablet/desktop.
+- **Kontrol Variabel CSS Terpusat**: Opacity, ukuran, dan posisi dikendalikan dari `:root` di `app/globals.css`: `--watermark-opacity: 0.2`, `--watermark-size`, dan `--watermark-position: center`.
+- **Halaman Login (`/login`)**: Tidak memakai watermark; sebagai gantinya menampilkan logo resmi Firdaus Collection di tengah atas formulir di dalam kartu login (`96–112 px` di tablet/desktop, `72–88 px` di HP, jarak bawah `16–24 px`).
+- **Keterbacaan & Lapisan**: Seluruh konten halaman (`<main className="relative z-[1]">`), kartu (`bg-surface` solid), dialog, dan bottom nav (`bg-surface` solid) berada di atas watermark dan tidak dibuat transparan.
+- **Pencetakan & Aksesibilitas**: Disembunyikan otomatis pada `@media print`, `@media (forced-colors: active)`, dan `@media (prefers-contrast: more)`. Slip cetak, bukti penerimaan PDF, dan kotak tanda tangan (`SignaturePad`) tidak memuat watermark.
+
+
+
