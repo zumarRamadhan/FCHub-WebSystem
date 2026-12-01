@@ -529,6 +529,7 @@ export function ProyekClient({ initialProjects }: ProyekClientProps) {
                     title={c.name}
                   >
                     <span
+                      style={{ backgroundColor: c.hex }}
                       className={`w-6 h-6 rounded-full ${c.dotClass} flex items-center justify-center text-white text-[10px] font-bold shadow-xs`}
                     >
                       {isSelected ? "✓" : ""}
