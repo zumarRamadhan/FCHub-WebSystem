@@ -421,5 +421,24 @@ Sesuai Aturan Bisnis #22h, seluruh tombol dan rute "Tandai semua dibayar" dinona
 - **Keterbacaan & Lapisan**: Seluruh konten halaman (`<main className="relative z-[1]">`), kartu (`bg-surface` solid), dialog, dan bottom nav (`bg-surface` solid) berada di atas watermark dan tidak dibuat transparan.
 - **Pencetakan & Aksesibilitas**: Disembunyikan otomatis pada `@media print`, `@media (forced-colors: active)`, dan `@media (prefers-contrast: more)`. Slip cetak, bukti penerimaan PDF, dan kotak tanda tangan (`SignaturePad`) tidak memuat watermark.
 
+---
+
+## 15. Tata Letak Mobile Halaman Penjahit & Modal Terpusat
+
+### 15.1 Baris Daftar Riwayat (`components/penjahit/production-entry-row.tsx`)
+- **Struktur Grid 2 Kolom**: `grid-template-columns: minmax(0, 1fr) auto` agar elemen tidak pernah meluber melewati batas kartu pada layar sempit (320–430 px).
+  - **Baris 1**: Tanggal tebal di kiri (`min-w-0 truncate`) dan `StatusBadge` di kanan (`shrink-0 whitespace-nowrap`, ukuran 12 px, ikon + teks tidak terpotong).
+  - **Baris 2**: Nama proyek di kiri (`min-w-0 truncate` satu baris dengan ellipsis) dan jumlah pcs besar di kanan (`tabular-nums shrink-0`).
+  - **Baris 3**: Rumus upah (`200 pcs × Rp750 = Rp150.000`) menggunakan **font utama** (bukan monospace) dengan `font-variant-numeric: tabular-nums` dan `[overflow-wrap:anywhere]` agar membungkus rapi.
+- **Anti-Luapan Umum**: Seluruh wadah flex dan grid yang menampung teks dinamis wajib memakai `min-w-0`. Chip dan pemilih proyek di Leaderboard menggunakan `flex-wrap` agar chip `"Ambang: ..."` turun ke baris berikutnya di layar sempit.
+
+### 15.2 Modal di Mobile Berada di Tengah Layar
+- **Aturan Modal Bersama (`components/ui/dialog.tsx` & `SubmissionCelebrationModal`)**: Semua modal dan dialog di halaman penjahit **harus tampil di tengah layar pada semua lebar** (bukan bottom sheet):
+  - Wadah overlay penuh: `fixed inset-0 flex items-center justify-center` dengan padding `max(16px, env(safe-area-inset-*))`.
+  - Kartu modal: lebar `min(calc(100vw - 32px), 420px)` di HP, radius `24px`, `max-height: calc(100dvh - 32px)`, gulir internal (`overflow-y: auto; overscroll-behavior: contain`).
+  - Animasi masuk: *fade* dan skala halus (`0.96 -> 1`), bukan geser dari bawah; menghormati `prefers-reduced-motion` (hanya fade).
+  - Aksesibilitas: mengunci gulir halaman di belakang, *focus trap* dan pemulihan fokus saat ditutup, tombol `Esc` menutup, ketuk di luar menutup (kecuali dialog yang mengubah/menghapus data seperti Ubah/Hapus entri), `role="dialog"` + `aria-modal="true"` + `aria-labelledby`, serta otomatis menggulir input yang fokus ke tampilan saat papan ketik virtual HP muncul.
+
+
 
 

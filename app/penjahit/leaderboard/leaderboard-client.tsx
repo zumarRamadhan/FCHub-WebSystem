@@ -102,20 +102,22 @@ export function LeaderboardClient({
 
       {/* Info Ambang Reward Proyek Terpilih */}
       {currentProject && (
-        <div className="p-3.5 bg-surface rounded-card border border-line flex items-center justify-between">
-          <div className="flex items-center gap-2 text-[13px]">
-            <Layers className="w-4 h-4 text-forest-900" />
-            <span className="font-semibold text-ink truncate max-w-[200px]">
+        <div className="p-3.5 bg-surface rounded-card border border-line flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-[13px] min-w-0 flex-1">
+            <Layers className="w-4 h-4 text-forest-900 shrink-0" />
+            <span className="font-semibold text-ink truncate">
               {currentProject.nama}
             </span>
           </div>
           {currentProject.ambang_reward > 0 ? (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-pill bg-lime-100 text-positive text-[11px] font-semibold shrink-0">
-              <Sparkles className="w-3 h-3 text-positive" />
-              Ambang: {formatNumber(currentProject.ambang_reward)} pcs
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-pill bg-lime-100 text-positive text-[11px] font-semibold shrink-0 max-w-full">
+              <Sparkles className="w-3 h-3 text-positive shrink-0" />
+              <span className="truncate">
+                Ambang: {formatNumber(currentProject.ambang_reward)} pcs
+              </span>
             </span>
           ) : (
-            <span className="text-[11px] text-muted">Tanpa target reward</span>
+            <span className="text-[11px] text-muted shrink-0">Tanpa target reward</span>
           )}
         </div>
       )}
@@ -141,6 +143,8 @@ export function LeaderboardClient({
             <div className="divide-y divide-line/60">
               {leaderboard.map((item, index) => {
                 const rankNum = item.rank_position || index + 1;
+                const totalPcs = item.total_pcs_disetujui || 0;
+                const showMedal = totalPcs > 0 && rankNum <= 3;
                 const isMe = item.is_current_user;
                 const hasReward = item.melewati_ambang_reward;
 
@@ -154,30 +158,30 @@ export function LeaderboardClient({
                 return (
                   <div
                     key={item.user_id || index}
-                    className={`py-3 px-3 rounded-panel flex items-center justify-between gap-3 transition-colors ${
+                    className={`py-3 px-2.5 sm:px-3 rounded-panel flex items-center justify-between gap-2.5 sm:gap-3 transition-colors min-w-0 ${
                       isMe
                         ? "bg-lime-100/70 border border-lime-400/50 shadow-sm my-1"
                         : "hover:bg-surface-muted/60"
                     }`}
                   >
                     {/* Posisi & Profil */}
-                    <div className="flex items-center gap-3 min-w-0">
-                      {/* Medali / Nomor Peringkat */}
+                    <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                      {/* Medali (hanya bila > 0 pcs) / Nomor Peringkat */}
                       <div className="w-7 text-center shrink-0">
-                        {rankNum === 1 ? (
+                        {showMedal && rankNum === 1 ? (
                           <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-amber-400 text-forest-900 font-bold text-[13px] shadow-sm">
                             1
                           </span>
-                        ) : rankNum === 2 ? (
+                        ) : showMedal && rankNum === 2 ? (
                           <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-slate-300 text-forest-900 font-bold text-[13px]">
                             2
                           </span>
-                        ) : rankNum === 3 ? (
+                        ) : showMedal && rankNum === 3 ? (
                           <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-amber-600/30 text-amber-900 font-bold text-[13px]">
                             3
                           </span>
                         ) : (
-                          <span className="text-[14px] font-semibold text-muted tabular-nums">
+                          <span className="text-[13px] font-semibold text-muted tabular-nums">
                             #{rankNum}
                           </span>
                         )}
@@ -193,8 +197,8 @@ export function LeaderboardClient({
                       </div>
 
                       {/* Nama Penjahit */}
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
                           <span className="text-[14px] font-semibold text-ink truncate leading-snug">
                             {item.nama_penjahit}
                           </span>
@@ -206,9 +210,9 @@ export function LeaderboardClient({
                         </div>
 
                         {hasReward && (
-                          <div className="flex items-center gap-1 text-[11px] font-semibold text-forest-900 mt-0.5">
-                            <Sparkles className="w-3 h-3 text-amber-600 fill-amber-500" />
-                            <span>Melewati Ambang Reward</span>
+                          <div className="flex items-center gap-1 text-[11px] font-semibold text-forest-900 mt-0.5 min-w-0">
+                            <Sparkles className="w-3 h-3 text-amber-600 fill-amber-500 shrink-0" />
+                            <span className="truncate">Melewati Ambang Reward</span>
                           </div>
                         )}
                       </div>
@@ -217,7 +221,7 @@ export function LeaderboardClient({
                     {/* Total Pcs Disetujui */}
                     <div className="text-right shrink-0">
                       <span className="text-[16px] font-semibold text-ink tabular-nums block">
-                        {formatNumber(item.total_pcs_disetujui || 0)}
+                        {formatNumber(totalPcs)}
                       </span>
                       <span className="text-[11px] text-muted block">
                         pcs disetujui

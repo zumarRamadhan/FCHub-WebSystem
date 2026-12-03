@@ -71,14 +71,14 @@ export default function PenjahitLayout({ children }: PenjahitLayoutProps) {
       <BrandWatermark />
 
       {/* Header Mobile & Desktop */}
-      <header className="sticky top-0 z-30 bg-bg/90 backdrop-blur-md border-b border-line/60 px-4 sm:px-6 py-3.5 max-w-4xl w-full mx-auto flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-full bg-forest-900 text-lime-400 font-semibold text-[14px] flex items-center justify-center select-none shadow-sm">
+      <header className="sticky top-0 z-30 bg-bg/90 backdrop-blur-md border-b border-line/60 px-4 sm:px-6 py-3.5 max-w-4xl w-full mx-auto flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <div className="w-10 h-10 rounded-full bg-forest-900 text-lime-400 font-semibold text-[14px] flex items-center justify-center select-none shadow-sm shrink-0">
             {userInitials}
           </div>
-          <div>
-            <p className="text-[11px] font-medium text-muted leading-tight">Penjahit Konveksi</p>
-            <h2 className="text-[18px] sm:text-[20px] font-semibold text-ink leading-tight truncate max-w-[200px] sm:max-w-xs">
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-medium text-muted leading-tight truncate">Penjahit Konveksi</p>
+            <h2 className="text-[18px] sm:text-[20px] font-semibold text-ink leading-tight truncate">
               Halo, {userName}
             </h2>
           </div>

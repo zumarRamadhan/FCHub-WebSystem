@@ -6,15 +6,14 @@ import {
   Edit2,
   Trash2,
   AlertCircle,
-  Calendar,
-  Layers,
   MessageSquare,
   CheckCircle2,
   Banknote,
 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { StatusBadge, EntryStatus } from "@/components/ui/status-badge";
+import { EntryStatus } from "@/components/ui/status-badge";
+import { ProductionEntryRow } from "@/components/penjahit/production-entry-row";
 import { Dialog } from "@/components/ui/dialog";
 import { SegmentedPill, SegmentedOption } from "@/components/ui/segmented-pill";
 import {
@@ -22,7 +21,6 @@ import {
   formatRupiah,
   formatDateId,
   getJakartaTodayString,
-  formatWageCalculation,
 } from "@/lib/format";
 import { updateEntryAction, deleteEntryAction } from "@/app/penjahit/actions";
 
@@ -149,36 +147,40 @@ export function RiwayatClient({ initialEntries, weekSummary }: RiwayatClientProp
       {weekSummary && (
         <Card className="p-4 sm:p-5 shadow-card bg-surface">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
-                <Banknote className="w-3.5 h-3.5 text-forest-900" />
-                <span>Ringkasan Minggu Ini ({formatDateId(weekSummary.startDate)} - {formatDateId(weekSummary.endDate)})</span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted min-w-0">
+                <Banknote className="w-3.5 h-3.5 text-forest-900 shrink-0" />
+                <span className="truncate">
+                  Ringkasan Minggu Ini ({formatDateId(weekSummary.startDate)} - {formatDateId(weekSummary.endDate)})
+                </span>
               </div>
-              <div className="mt-1 flex items-baseline gap-2">
+              <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                 <span className="text-[18px] font-semibold text-ink tabular-nums">
                   {formatNumber(weekSummary.pcs)} pcs
                 </span>
-                <span className="text-[13px] text-muted">
+                <span className="text-[13px] text-muted tabular-nums">
                   ({formatRupiah(weekSummary.upah)})
                 </span>
               </div>
             </div>
 
-            <div>
+            <div className="min-w-0">
               {weekSummary.isPaid ? (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-pill bg-positive/10 text-positive text-[12px] font-semibold border border-positive/20">
-                  <CheckCircle2 className="w-3.5 h-3.5 stroke-[2.5]" />
-                  Upah minggu ini: Sudah diterima ({weekSummary.paidAt ? formatDateId(weekSummary.paidAt) : "Sabtu"})
+                <span className="inline-flex flex-wrap items-center gap-1.5 px-3 py-1 rounded-pill bg-positive/10 text-positive text-[12px] font-semibold border border-positive/20 max-w-full [overflow-wrap:anywhere]">
+                  <CheckCircle2 className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />
+                  <span>
+                    Upah minggu ini: Sudah diterima ({weekSummary.paidAt ? formatDateId(weekSummary.paidAt) : "Sabtu"})
+                  </span>
                   {weekSummary.refNumber && (
-                    <span className="font-mono text-[11px] opacity-90 ml-0.5 font-semibold">
+                    <span className="tabular-nums text-[11px] opacity-90 font-semibold">
                       · {weekSummary.refNumber}
                     </span>
                   )}
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-pill bg-warning/10 text-warning text-[12px] font-semibold border border-warning/20">
-                  <Clock className="w-3.5 h-3.5 stroke-[2]" />
-                  Upah minggu ini: Belum dibayar
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-pill bg-warning/10 text-[#B77407] text-[12px] font-semibold border border-warning/20 max-w-full">
+                  <Clock className="w-3.5 h-3.5 stroke-[2] shrink-0" />
+                  <span>Upah minggu ini: Belum dibayar</span>
                 </span>
               )}
             </div>
@@ -216,85 +218,16 @@ export function RiwayatClient({ initialEntries, weekSummary }: RiwayatClientProp
           {filteredEntries.map((item) => {
             const isPending = item.status === "menunggu";
             const isApproved = item.status === "disetujui";
-            const isRejected = item.status === "ditolak";
-            const isCorrected = isApproved && item.qty_disetujui !== null && item.qty_disetujui !== item.qty;
 
             return (
               <Card key={item.id} className="p-4 sm:p-5 shadow-card transition-all">
-                <div className="flex items-start justify-between gap-3 mb-2.5">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <Calendar className="w-3.5 h-3.5 text-muted" />
-                      <span className="text-[13px] font-semibold text-ink">
-                        {formatDateId(item.tanggal_kerja)}
-                      </span>
-                    </div>
-                    <p className="text-[12px] text-muted mt-0.5 flex items-center gap-1">
-                      <Layers className="w-3 h-3" />
-                      {item.nama_proyek}
-                    </p>
-                  </div>
-
-                  <StatusBadge status={item.status} />
-                </div>
-
-                {/* Baris Jumlah Pcs & Upah */}
-                <div className="p-3 bg-surface-muted rounded-panel flex items-center justify-between my-2">
-                  <div>
-                    <span className="text-[11px] font-medium text-muted block">Jumlah Produksi:</span>
-                    {isApproved ? (
-                      <div className="flex items-baseline gap-1.5">
-                        <span className="text-[18px] font-semibold text-positive tabular-nums">
-                          {formatNumber(item.qty_disetujui || 0)} pcs
-                        </span>
-                        {isCorrected && (
-                          <span className="text-[12px] text-muted line-through tabular-nums">
-                            ({formatNumber(item.qty)} pcs)
-                          </span>
-                        )}
-                      </div>
-                    ) : isRejected ? (
-                      <span className="text-[16px] font-semibold text-negative line-through tabular-nums">
-                        {formatNumber(item.qty)} pcs
-                      </span>
-                    ) : (
-                      <span className="text-[18px] font-semibold text-ink tabular-nums">
-                        {formatNumber(item.qty)} pcs
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="text-right">
-                    <span className="text-[11px] font-medium text-muted block">
-                      {isApproved ? "Upah Disetujui:" : "Estimasi Upah:"}
-                    </span>
-                    <strong
-                      className={`text-[15px] font-semibold tabular-nums block ${isApproved
-                        ? "text-forest-900"
-                        : isRejected
-                          ? "text-muted line-through"
-                          : "text-muted"
-                        }`}
-                    >
-                      {formatRupiah(
-                        (isApproved ? item.qty_disetujui || 0 : item.qty) * item.tarif_snapshot
-                      )}
-                    </strong>
-                    <span className="text-[11px] font-mono text-muted block tabular-nums mt-0.5">
-                      {formatWageCalculation(
-                        isApproved ? item.qty_disetujui || 0 : item.qty,
-                        item.tarif_snapshot,
-                        (isApproved ? item.qty_disetujui || 0 : item.qty) * item.tarif_snapshot
-                      )}
-                    </span>
-                  </div>
-                </div>
+                <ProductionEntryRow item={item} />
 
                 {/* Catatan Owner bila Ada Koreksi atau Penolakan */}
                 {item.catatan_owner && (
-                  <div className="p-2.5 bg-surface border border-line rounded-panel text-[12px] text-muted flex items-start gap-2 mb-2">
+                  <div className="mt-2.5 p-2.5 bg-surface-muted border border-line rounded-panel text-[12px] text-muted flex items-start gap-2 min-w-0">
                     <MessageSquare className="w-3.5 h-3.5 text-warning mt-0.5 shrink-0" />
-                    <div>
+                    <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                       <strong className="text-ink">Catatan Owner:</strong>{" "}
                       <span>{item.catatan_owner}</span>
                     </div>
@@ -303,25 +236,25 @@ export function RiwayatClient({ initialEntries, weekSummary }: RiwayatClientProp
 
                 {/* Aksi Khusus Entri 'Menunggu' (Aturan Bisnis #7) */}
                 {isPending && (
-                  <div className="pt-2.5 border-t border-line/60 flex items-center justify-between text-[11px] text-muted">
+                  <div className="mt-2.5 pt-2.5 border-t border-line/60 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
                     <span>Menunggu verifikasi owner</span>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <Button
                         variant="secondary"
                         size="sm"
                         onClick={() => handleOpenEdit(item)}
-                        className="h-7 px-2.5 text-[11px]"
+                        className="min-h-[36px] h-9 px-3 text-[12px]"
                       >
-                        <Edit2 className="w-3 h-3 mr-1" />
+                        <Edit2 className="w-3.5 h-3.5 mr-1" />
                         Ubah
                       </Button>
                       <Button
                         variant="danger"
                         size="sm"
                         onClick={() => setDeletingId(item.id)}
-                        className="h-7 px-2.5 text-[11px]"
+                        className="min-h-[36px] h-9 px-3 text-[12px]"
                       >
-                        <Trash2 className="w-3 h-3 mr-1" />
+                        <Trash2 className="w-3.5 h-3.5 mr-1" />
                         Hapus
                       </Button>
                     </div>
@@ -329,7 +262,7 @@ export function RiwayatClient({ initialEntries, weekSummary }: RiwayatClientProp
                 )}
 
                 {!isPending && (
-                  <div className="pt-2 border-t border-line/60 text-[11px] text-muted">
+                  <div className="mt-2.5 pt-2 border-t border-line/60 text-[11px] text-muted [overflow-wrap:anywhere]">
                     {isApproved
                       ? `Disetujui pada ${item.disetujui_pada ? formatDateId(item.disetujui_pada) : "kemarin"}`
                       : "Entri ditolak. Silakan kirim entri baru yang sesuai di tab Input."}
@@ -347,6 +280,7 @@ export function RiwayatClient({ initialEntries, weekSummary }: RiwayatClientProp
         onClose={() => setEditingEntry(null)}
         title="Ubah Entri Produksi"
         subtitle="Hanya entri berstatus menunggu yang dapat diubah."
+        closeOnBackdropClick={false}
       >
         {editError && (
           <div className="mb-4 p-3 rounded-panel bg-negative/10 border border-negative/20 text-negative text-[13px] flex items-center gap-2">
@@ -407,6 +341,7 @@ export function RiwayatClient({ initialEntries, weekSummary }: RiwayatClientProp
         onClose={() => setDeletingId(null)}
         title="Hapus Entri Menunggu?"
         subtitle="Entri yang dihapus tidak dapat dikembalikan."
+        closeOnBackdropClick={false}
       >
         <p className="text-[13px] text-muted mb-4">
           Apakah Anda yakin ingin menghapus entri hasil kerja ini? Tindakan ini hanya dapat dilakukan sebelum owner menyetujui data Anda.

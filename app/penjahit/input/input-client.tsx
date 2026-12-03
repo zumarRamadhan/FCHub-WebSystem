@@ -434,12 +434,12 @@ export function InputClient({
 
             {/* 3. Input Angka Besar (NumberInput) */}
             <div>
-              <div className="flex items-center justify-between mb-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                 <label className="block text-[12px] font-semibold text-muted uppercase tracking-wider">
                   3. Jumlah Selesai (Pcs)
                 </label>
                 {currentProject && (
-                  <span className="text-[12px] font-medium text-forest-900 font-mono">
+                  <span className="text-[12px] font-semibold text-forest-900 tabular-nums">
                     Tarif: {formatTarifPerPcs(currentProject.tarif_per_pcs)}
                   </span>
                 )}
@@ -454,10 +454,10 @@ export function InputClient({
               />
 
               {/* Estimasi Upah jika disetujui */}
-              <div className="mt-3 flex items-center justify-between p-3 rounded-panel bg-surface-muted border border-line/60 text-[13px]">
-                <div>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 p-3 rounded-panel bg-surface-muted border border-line/60 text-[13px]">
+                <div className="min-w-0 flex-1">
                   <span className="text-muted block text-[11px]">Estimasi Upah:</span>
-                  <span className="text-[11px] font-mono text-muted">
+                  <span className="text-[12px] font-medium text-muted tabular-nums [overflow-wrap:anywhere]">
                     {formatWageCalculation(
                       qty,
                       currentProject?.tarif_per_pcs || 500,
@@ -465,7 +465,7 @@ export function InputClient({
                     )}
                   </span>
                 </div>
-                <strong className="text-forest-900 font-semibold text-[15px] tabular-nums">
+                <strong className="text-forest-900 font-semibold text-[15px] tabular-nums shrink-0">
                   {formatRupiah(qty * (currentProject?.tarif_per_pcs || 500))}
                 </strong>
               </div>

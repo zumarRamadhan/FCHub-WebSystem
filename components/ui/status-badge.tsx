@@ -54,7 +54,7 @@ export function StatusBadge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 h-6 px-2.5 rounded-pill text-[12px] font-medium leading-[16px] select-none",
+        "inline-flex items-center gap-1.5 h-6 px-2.5 rounded-pill text-[12px] font-medium leading-[16px] select-none shrink-0 whitespace-nowrap",
         config.bgClass,
         config.textClass,
         className

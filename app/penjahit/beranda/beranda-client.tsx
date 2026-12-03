@@ -16,7 +16,8 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { RingProgress } from "@/components/ui/ring-progress";
 import { ProgressBar } from "@/components/ui/progress-bar";
-import { StatusBadge, EntryStatus } from "@/components/ui/status-badge";
+import { EntryStatus } from "@/components/ui/status-badge";
+import { ProductionEntryRow } from "@/components/penjahit/production-entry-row";
 import { DailyGreeting } from "@/components/mascot/DailyGreeting";
 import { Mascot } from "@/components/mascot/Mascot";
 import { TailorGreetingContext } from "@/lib/messages";
@@ -110,7 +111,7 @@ export function BerandaClient({
 
               {/* Formula Upah Standar */}
               {pcsDisetujuiMingguIni > 0 && (
-                <span className="text-[12px] font-mono font-semibold text-forest-900 bg-surface-muted px-2 py-0.5 rounded-pill border border-line">
+                <span className="text-[12px] font-semibold tabular-nums text-forest-900 bg-surface-muted px-2.5 py-0.5 rounded-pill border border-line max-w-full [overflow-wrap:anywhere]">
                   {weekRates.length > 1
                     ? formatMultiTarifSummary(
                       weekRates.length,
@@ -126,19 +127,21 @@ export function BerandaClient({
 
               {/* Badge Status Pembayaran Tunai (Tanda Terima Sah) */}
               {paymentInfo?.isPaid ? (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-pill bg-positive/10 text-positive text-[12px] font-semibold border border-positive/20">
-                  <CheckCircle2 className="w-3.5 h-3.5 stroke-[2.5]" />
-                  Upah minggu ini: Sudah diterima ({paymentInfo.paidAt ? formatDateId(paymentInfo.paidAt) : "Sabtu"})
+                <span className="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-pill bg-positive/10 text-positive text-[12px] font-semibold border border-positive/20 max-w-full [overflow-wrap:anywhere]">
+                  <CheckCircle2 className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />
+                  <span>
+                    Upah minggu ini: Sudah diterima ({paymentInfo.paidAt ? formatDateId(paymentInfo.paidAt) : "Sabtu"})
+                  </span>
                   {paymentInfo.refNumber && (
-                    <span className="font-mono text-[10.5px] opacity-90 ml-0.5 font-semibold">
+                    <span className="tabular-nums text-[11px] opacity-90 font-semibold">
                       · {paymentInfo.refNumber}
                     </span>
                   )}
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-pill bg-warning/10 text-warning text-[12px] font-semibold border border-warning/20">
-                  <Clock className="w-3.5 h-3.5 stroke-[2]" />
-                  Upah minggu ini: Belum dibayar
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-pill bg-warning/10 text-[#B77407] text-[12px] font-semibold border border-warning/20 max-w-full">
+                  <Clock className="w-3.5 h-3.5 stroke-[2] shrink-0" />
+                  <span>Upah minggu ini: Belum dibayar</span>
                 </span>
               )}
             </div>
@@ -218,18 +221,18 @@ export function BerandaClient({
 
               return (
                 <div key={rp.projectId} className={idx > 0 ? "pt-4" : ""}>
-                  <div className="flex items-start justify-between gap-2 mb-1.5">
-                    <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2 mb-1.5">
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
                       {rp.isQualified ? (
                         <Mascot pose="melampaui" size={44} animate={true} />
                       ) : rp.sisaPcs > 0 && rp.sisaPcs <= Math.round(rp.ambangReward * 0.3) ? (
                         <Mascot pose="ajakan" size={40} animate={true} />
                       ) : null}
-                      <div>
-                        <h4 className="text-[14px] font-semibold text-ink leading-snug">
+                      <div className="min-w-0 flex-1">
+                        <h4 className="text-[14px] font-semibold text-ink leading-snug truncate">
                           {rp.namaProyek}
                         </h4>
-                        <p className="text-[12px] text-muted mt-0.5">
+                        <p className="text-[12px] text-muted mt-0.5 [overflow-wrap:anywhere]">
                           {rp.isQualified ? (
                             <span className="text-positive font-semibold">
                               Kamu sudah melewati ambang reward ({formatNumber(rp.pcsDisetujui)} / {formatNumber(rp.ambangReward)} pcs)!
@@ -308,65 +311,11 @@ export function BerandaClient({
           </div>
         ) : (
           <div className="divide-y divide-line/60">
-            {recentEntries.map((item) => {
-              const isApproved = item.status === "disetujui";
-              const isCorrected = isApproved && item.qty_disetujui !== null && item.qty_disetujui !== item.qty;
-
-              return (
-                <div
-                  key={item.id}
-                  className="py-3 flex items-center justify-between gap-3 first:pt-1 last:pb-1"
-                >
-                  <div>
-                    <span className="text-[13px] font-semibold text-ink block leading-snug">
-                      {formatDateId(item.tanggal_kerja)}
-                    </span>
-                    <span className="text-[11px] text-muted block truncate max-w-[180px]">
-                      {item.nama_proyek}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-3 shrink-0">
-                    <div className="text-right">
-                      {isApproved ? (
-                        <>
-                          <span className="text-[14px] font-semibold text-positive tabular-nums block">
-                            {formatNumber(item.qty_disetujui || 0)} pcs
-                          </span>
-                          <span className="text-[11px] font-mono text-forest-900 block">
-                            {formatWageCalculation(
-                              item.qty_disetujui || 0,
-                              item.tarif_snapshot,
-                              (item.qty_disetujui || 0) * item.tarif_snapshot
-                            )}
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <span className="text-[14px] font-semibold text-ink tabular-nums block">
-                            {formatNumber(item.qty)} pcs
-                          </span>
-                          <span className="text-[11px] font-mono text-muted block">
-                            {formatWageCalculation(
-                              item.qty,
-                              item.tarif_snapshot,
-                              item.qty * item.tarif_snapshot
-                            )}
-                          </span>
-                        </>
-                      )}
-                      {isCorrected && (
-                        <span className="text-[10px] text-muted line-through block">
-                          ({formatNumber(item.qty)} pcs)
-                        </span>
-                      )}
-                    </div>
-
-                    <StatusBadge status={item.status} />
-                  </div>
-                </div>
-              );
-            })}
+            {recentEntries.map((item) => (
+              <div key={item.id} className="py-3 first:pt-1 last:pb-1">
+                <ProductionEntryRow item={item} />
+              </div>
+            ))}
           </div>
         )}
       </Card>
